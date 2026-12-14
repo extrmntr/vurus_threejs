@@ -1,0 +1,123 @@
+# Vuruş sandbox'ı (Three.js)
+
+UE oyunundaki iki elle beyzbol sopası vuruşunu tartışmak ve ayarlarını denemek için tek dosyalık prototip.
+Amaç: "nişangah nereyi gösteriyorsa sopa oraya vurur" hissini göstermek.
+
+## Nasıl açılır
+- **Çift tıkla:** `index.html` doğrudan tarayıcıda açılır (three.js ve lil-gui jsdelivr CDN'den gelir, internet gerekir).
+- **Yerel sunucu:** `powershell -NoProfile -ExecutionPolicy Bypass -File serve.ps1` → http://localhost:8765/
+  (Masaüstündeki `.claude/launch.json` içinde `vurus-threejs` adıyla da tanımlı.)
+
+## Kontroller
+| Girdi | İş |
+|---|---|
+| Ekrana tıkla | Fareyi kilitle (Esc bırakır; kilidi alan tıklama vurmaz). Kilitli değilken her tıklama kilidi yeniden dener. Esc'ten hemen sonra tarayıcı ~1 s kilidi reddedebilir: o tıklama sürükleyerek bakış/tıklayarak vuruş yedeğiyle çalışır, biraz bekleyip tekrar tıklayınca kilitlenir |
+| Fare | Bakış (nişangah ekranın ortasında) |
+| WASD | Kameraya göre yürü; vururken de yürünebilir ("Vuruşta hareket" açıksa) |
+| Shift | Koş (~6 m/s, yürüme 2 m/s); koşarken de vurulabilir |
+| Sol tık / Q | Forehand (sağdan sola) |
+| Sağ tık / E | Backhand (soldan sağa) |
+| Fare tekerleği / 1-2 / ↑↓ | Yay eğimi ±2° (alt-ortadaki HUD kaydıracı; kilit yokken fareyle de sürüklenir) |
+| M | Sesi kapat/aç |
+| H | Hata ayıklama görselleri aç/kapa |
+| R | Hedefleri sıfırla |
+
+### Yay eğimi HUD'u
+Ekranın alt-ortasında her zaman görünür ("Yay eğimi", derece; 0'da "yatay"). Tekerlekle değişince kısa süre vurgulanır.
+lil-gui'deki "Yay eğimi" ile aynı değeri kullanır (tek kaynak). Planlanan yay çizimi hemen güncellenir;
+sürmekte olan vuruşun kilitli yayı değişmez (kurulmada kilit öncesiyse yeni eğimi takip eder), bir sonraki vuruş yeni eğimi kullanır.
+
+### Koşarken vuruş
+- Vuruşta gövde, kamera yaw'ına değil, karakterden hedef noktasına giden yönün yatay bileşenine döner (kurulma
+  boyunca nişanı takip eder, kilitte sabitlenir). Böylece kameranın sağ omuz ofsetinden gelen paralaks (yakın
+  hedefte ~13°) yayı gövdeye göre sağa kaydırmaz; yay her uzaklıkta simetrik kalır (forehand ≈ +115/−150,
+  backhand ≈ +150/−115). Hedef köke 0.35 m'den yakınsa kamera yaw'ı kullanılır; gövde kamera yaw'ından en çok
+  50° ayrılır ve vuruşta en çok 14 rad/s döner (çok yakın/yandaki hedefte savrulmasın diye).
+  Hareket yönü WASD'den gelmeye devam eder (yana/geri giderken de vurulur).
+- Bacaklar adım atmayı sürdürür; adım süresi hıza göre kısalır (adım başına gövde yer değiştirmesi ≤ ~0.66 m), basan ayak kaymaz.
+  Adım atma yasağı yalnız karakter dururken (vuruş/devam/toparlanma) geçerlidir.
+- Kilitli nişan çerçevesinin yönü (d, s) sabit kalır, pivot gövdeyle taşınır: temas anında sopa yine kilitli hedef yönündedir.
+  İsabet süpürmesi dünya konumlarıyla yapıldığı için karakterin kendi hızını da içerir.
+- "Vuruşta hareket" kapatılırsa eski davranış: vuruş boyunca karakter durur.
+
+### Ses (WebAudio sentezi, dış dosya yok)
+- Temas: filtreli gürültü patlaması + hızla sönen gövde tonu. Direk sert/tiz/kısa, kutu tok/içi boş, asılı hedef metalik çınlama,
+  kukla boğuk. Şiddet (= temas hızı / 30, 0.15–1) ve perde (0.85–1.15) temas hızına bağlı.
+- Savurma "vınn"ı: vuruş fazında bant geçiren gürültü, düzeyi/frekansı sopa ucu hızına bağlı.
+- AudioContext ilk tıklama/tuşta başlar. Panelde "Ses" klasörü: ana ses düzeyi, savurma sesi, sessiz.
+
+Not: Sopanın ucu göğüs pivotundan ~1.17 m uzağa erişir. Direk başlangıçta 2.6 m önde; vurmak için biraz yürü.
+
+## Mekanik özeti
+- Kameradan nişangah yönüne ışın atılır; çarptığı nokta (çarpmazsa 12 m ilerisi) **hedef noktası**dır.
+  Karakterin "ön düzleminin" (kameranın yatay ileri yönüne göre karakter konumu) 0.25 m'den fazla gerisindeki
+  çarpmalar, yani kamerayla karakter arasındaki nesneler, atlanır. Karakterin yanındaki ya da önündeki nesneler
+  ne kadar yakın olursa olsun nişan alınabilir. Kamera artık −75°'ye kadar aşağı bakabilir (önceden −60°;
+  ayağın dibindeki kutulara nişan alınamıyordu).
+- **Alçak hedefe alçalma:** Hedef noktası pivotun belirgin altındaysa (≥0.2 m) ve ayakta durulurken sopanın
+  "tatlı noktasına" (kabzadan 0.70 m) uzanılamıyorsa, karakter gereken en az kadar alçalır. Alçalma şöyle işler:
+  - Kalça en çok "Alçalmada kalça inişi" kadar (varsayılan 0.11 m, hafif diz kırma) iner ve 0.06 m geri gider.
+  - Gövde en çok 40° öne eğilir, kollar 0.10 m daha uzanır; pivot buna göre aşağı ve öne iner.
+  - Alçalma kurulma boyunca yumuşakça uygulanır, kilitten sonra sabit kalır, toparlanmada geri döner.
+  - Tam alçalınca bile uca erişilemiyorsa alçalma olmaz; sopa bugünkü gibi yalnızca yönü gösterir.
+  - Düz ya da yukarı nişanda alçalma 0'dır.
+  - Panelde "Alçak hedefe alçalma" ayarı var (0 = kapalı, varsayılan 1).
+  - Pratikte erişim: alçak bir kutunun yüzeyine 0.45–0.9 m (ölçülen; 1.05 m'de erişilemez). 0.3 m'de kamera
+    −75° sınırı yüzünden kutunun üstüne her zaman nişan alınamıyor.
+- **Geçişler (kurulma ve toparlanma):** Sopa yönü ve el konumu, nişan çerçevesinin düzlemindeki açıyla doğrusal
+  ara değerlenir; yol hiçbir zaman sopanın sırta baktığı yönden (±180°) geçmez. Aynı tip art arda vuruşta sopa
+  önden, geldiği yay üzerinden geri kurulur; bunun okunaklı olması için kurulma "Aynı tip komboda ek kurulma"
+  (varsayılan 0.12 s) kadar uzar. Önceden küresel ara değer bu geçişte kısa yolu, yani sırttan geçen yolu seçiyordu.
+- **Öndeki dirsek:** Vuruşun gittiği taraftaki kolun dirseği (forehand'de sol, backhand'de sağ) vuruş fazı
+  boyunca yukarı-dışa kalkar, devamda yüksek kalır, toparlanmada iner; arka kolun dirseği kurulmada geriye-dışa açılır.
+  Ağırlıklar zaman içinde yumuşatılır. "Öndeki dirsek kalkması" (0 = eski davranış, varsayılan 1).
+  Backhand'in yayı (eğim yüzünden) aşağı indiği için devamda sağ el omzun ~18 cm altında kalıyordu; bu el
+  konumuyla dirsek geometrik olarak omzun en çok ~+11 cm üstüne çıkabiliyordu. Bu yüzden yalnız backhand'de,
+  devam fazında (temastan sonra) eller en az omzun 8 cm altına kadar düşey olarak kaldırılır (sopa yönü ve temas
+  değişmez) ve sağ dirsek kutbu biraz daha yukarı bakar. Toparlanmada el kalkması geri iner.
+- **Nişan çerçevesi:** `d` = göğüs pivotundan hedefe birim yön, `r = d × yukarı` (sağ), `u = r × d`.
+  Savurma düzlemi `d` ile `s = r·cos(eğim) − u·sin(eğim)` tarafından tanımlanır.
+- Sopa yönü `b(θ) = d·cosθ + s·sinθ`, el merkezi `G(θ) = pivot + erişim·(d·cosφ + s·sinφ)`, `φ = elOranı·θ`.
+  **θ = 0 temas anı**: sopa tam hedef yönündedir. Nişan yukarıdaysa yay da bütünüyle yukarı döner.
+- Forehand θ: +başlangıç → −bitiş (sağ-alt → sol-üst/arka). Backhand: −başlangıç → +bitiş (sol-üst → sağ-alt).
+- Fazlar: kurulma (bekleme pozundan yay başına karışım, nişan takip edilir) → vuruş (θ hızlanarak, nişan kilitli,
+  isabet testi burada) → devam (hız sürekli biçimde yavaşlar) → toparlanma (beklemeye karışım).
+- Kol erişimi yetmezse el merkezi pivota doğru çekilir (kol uzamaz); iki kemikli IK ile kollar/bacaklar.
+
+## Parametreler (lil-gui)
+| Ayar | Varsayılan | Anlamı |
+|---|---|---|
+| Kurulma / Vuruş / Devam / Toparlanma | 0.22 / 0.14 / 0.28 / 0.30 s | Faz süreleri (toplam 0.94 s) |
+| Başlangıç açısı | 115° | Kurulmanın sonunda sopanın hedef yönünden açısı |
+| Bitiş açısı | 150° | Follow-through sonunda karşı taraftaki açı |
+| Vuruş fazı sonu | 0.30 | Vuruş fazının bittiği θ, bitiş açısının oranı olarak (sonrası devam fazı) |
+| Yay eğimi | 18° | Savurma düzleminin eğimi (0 = tam yatay); forehand yükselir, backhand iner |
+| Erişim | 0.42 m | Temas anında el merkezinin pivottan uzaklığı |
+| El yayı oranı | 0.55 | Ellerin sopaya göre ne kadar dönüş yaptığı (φ = oran·θ) |
+| Nişan kilit anı | 1.0 | Kurulmanın hangi oranında nişan kilitlenir (1 = vuruş başında) |
+| Tuş hafızası | 0.25 s | Vuruş sürerken basılan tuşun hatırlanma süresi |
+| Kombo açılışı | 0.35 | Devam fazının bu oranından sonra sıradaki vuruş başlayabilir |
+| Hit-stop | 0.05 s | İsabette donma süresi |
+| İtme gücü | 1.0 | Hedeflere verilen itme çarpanı |
+| Zaman ölçeği | 1.0 | Ağır çekim |
+| Alçak hedefe alçalma | 1.0 | Alçak hedef için en çok alçalma (0 = kapalı) |
+| Alçalmada kalça inişi | 0.11 m | Tam alçalmada kalçanın inişi (artırılabilir, en çok 0.35) |
+| Öndeki dirsek kalkması | 1.0 | Vuruş sonu/devamda öndeki dirseğin kalkması (0 = eski) |
+| Aynı tip komboda ek kurulma | 0.12 s | Aynı tip art arda vuruşta kurulmaya eklenen süre |
+| Vuruşta hareket | açık | Kapalıyken vuruş boyunca karakter durur (eski davranış) |
+| Ana ses düzeyi / Savurma sesi / Sessiz | 0.7 / açık / kapalı | Ses klasörü |
+| Kamera omuz ofseti X/Y, uzaklık, FOV | 0.55 / 0.12 / 2.4 m, 70° | Omuz üstü kamera |
+
+## Test API'si (`window.__vurus`)
+- `saldir('forehand'|'backhand')`, `nisanAyarla(yawDerece, pitchDerece)` (yaw + = sola, pitch + = yukarı)
+- `durum()` → faz, vuruş tipi, sopa ucu (dünya/yerel), kilitli hedef, isabet sayaçları, temas ölçümü, kemik boyları, ayaklar
+- `adimla(saniye)` → 1/120 s'lik deterministik adımlar. **Çağrıldığında canlı simülasyon durur; `devam()` ile sürer.**
+- Ek: `nisanNoktaya(x,y,z)`, `isinla(x,z,yawDerece)`, `hedefleriSifirla()`, `sayaclariSifirla()`, `ayarlar`
+- Tanı: `hedefMesafe(ad, x, y, z)` (hedef yüzeyine işaretli uzaklık); `durum()` içinde `nisanNesnesi`, `alcalma`,
+  `alcalmaHedef`, `onizlemeAlcalma`, `pelvisY`, `dirsek` (dirsek/omuz konumları, kalkma ağırlıkları),
+  `kurulmaSure`, `ayniTipKombo`; `temas` içinde `hedefIsabetBolgesiMesafe`, `hedefPivotMesafe`;
+  `nisanNoktaya` artık `kalanAciDerece` de döndürür.
+- Ek: `tusBas(kod, basili)` (ör. `tusBas('KeyW', true)`, `tusBas('ShiftLeft', true)`), `egimAyarla(derece)`, `sesBaslat()`
+- `durum()` ek alanları: `egim`, `hud`, `vurustaHareket`, `karakterHizi`, `ses` (`temasSesiSayisi`, `gercekCalinan`,
+  `sonTur`, `sonSiddet`, `sonPerde`, `savurmaSesiSayisi`, `baglamDurumu`). `temasSesiSayisi` ses mantığının tetiklenme sayısıdır;
+  `gercekCalinan` yalnız AudioContext "running" iken artar.
