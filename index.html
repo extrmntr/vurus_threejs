@@ -1447,8 +1447,8 @@ window.addEventListener('keydown', e => {
   if (e.code === 'ArrowUp' || e.code === 'Digit2' || e.code === 'Numpad2') { e.preventDefault(); egimAyarla(ayar.egim + EGIM_ADIM, true); }
   if (e.code === 'ArrowDown' || e.code === 'Digit1' || e.code === 'Numpad1') { e.preventDefault(); egimAyarla(ayar.egim - EGIM_ADIM, true); }
   if (e.repeat) return;
-  if (e.code === 'KeyM') { ayar.sessiz = !ayar.sessiz; sesDuzeyiUygula(); }
-  if (e.code === 'KeyH') { ayar.hataAyiklama = !ayar.hataAyiklama; }
+  if (e.code === 'KeyM') { ayar.sessiz = !ayar.sessiz; sesDuzeyiUygula(); kaydetPlanla(); }
+  if (e.code === 'KeyH') { ayar.hataAyiklama = !ayar.hataAyiklama; kaydetPlanla(); }
   if (e.code === 'KeyQ') tusBasildi('forehand');
   if (e.code === 'KeyE') tusBasildi('backhand');
   if (e.code === 'KeyR') hedefleriSifirla();
@@ -1465,6 +1465,7 @@ function egimAyarla(deger, vurgula = false) {
   const yeni = clamp(Math.round(deger), EGIM_MIN, EGIM_MAX);
   ayar.egim = yeni;
   egimDegisti();
+  kaydetPlanla();
   if (vurgula) { egimHud.classList.add('vurgu'); clearTimeout(egimVurguZaman); egimVurguZaman = setTimeout(() => egimHud.classList.remove('vurgu'), 450); }
   return yeni;
 }
@@ -1542,6 +1543,76 @@ fG.add({ f: sayaclariSifirla }, 'f').name('İsabet sayaçlarını sıfırla');
 fG.add({ f: () => isinla(0, 0, 0) }, 'f').name('Karakteri başa ışınla');
 fZ.close(); fK.close(); fE.close(); fSes.close();
 hudGuncelle();
+
+// =====================================================================
+//  Kalıcı ayarlar (localStorage)
+//  Paneldeki tüm ayarlar + HUD yay eğimi + sessiz + hata ayıklama görselleri kaydedilir.
+//  "_" ile başlayan iç ayarlar kaydedilmez. ?temiz=1 ile kayıt ne okunur ne yazılır (testler için).
+// =====================================================================
+const KAYIT_ANAHTARI = 'vurus_ayarlar_v1';
+const TEMIZ_MOD = new URLSearchParams(location.search).get('temiz') === '1';
+const VARSAYILAN = {};
+for (const k of Object.keys(ayar)) if (!k.startsWith('_')) VARSAYILAN[k] = ayar[k];
+// aralıklar panel denetleyicilerinden okunur
+const ARALIK = {};
+for (const c of gui.controllersRecursive()) {
+  if (c.object === ayar && typeof ayar[c.property] === 'number') ARALIK[c.property] = [c._min, c._max];
+}
+function kayitliAyarlariOku() {
+  let ham = null;
+  try { ham = localStorage.getItem(KAYIT_ANAHTARI); } catch (e) { return 0; }
+  if (!ham) return 0;
+  let veri; try { veri = JSON.parse(ham); } catch (e) { return 0; }   // bozuk JSON: varsayılanlar
+  if (!veri || typeof veri !== 'object' || Array.isArray(veri)) return 0;
+  let n = 0;
+  for (const k of Object.keys(VARSAYILAN)) {
+    if (!(k in veri)) continue;
+    const v = veri[k], vars = VARSAYILAN[k];
+    if (typeof vars === 'number') {
+      if (typeof v !== 'number' || !Number.isFinite(v)) continue;
+      const a = ARALIK[k]; if (a && (a[0] !== undefined && v < a[0] || a[1] !== undefined && v > a[1])) continue;
+      ayar[k] = v; n++;
+    } else if (typeof vars === 'boolean') {
+      if (typeof v !== 'boolean') continue;
+      ayar[k] = v; n++;
+    }
+  }
+  return n;
+}
+function ayarSerilestir() { const o = {}; for (const k of Object.keys(VARSAYILAN)) o[k] = ayar[k]; return JSON.stringify(o); }
+let sonKayit = null, kayitZamanlayici = null;
+function kaydetPlanla() {
+  if (TEMIZ_MOD) return;
+  clearTimeout(kayitZamanlayici);
+  kayitZamanlayici = setTimeout(kaydetSimdi, 400);   // gecikmeli (debounce)
+}
+function kaydetSimdi() {
+  if (TEMIZ_MOD) return;
+  const s = ayarSerilestir();
+  if (s === sonKayit) return;
+  try { localStorage.setItem(KAYIT_ANAHTARI, s); sonKayit = s; } catch (e) { /* erişilemiyor: sessizce atla */ }
+}
+// panel/HUD ve yan etkileri yüklenen değerlere göre tazele
+function ayarlariUygula() {
+  kamera.fov = ayar.fov; kamera.updateProjectionMatrix();
+  sesDuzeyiUygula();
+  for (const c of gui.controllersRecursive()) c.updateDisplay();
+  egimDegisti();
+}
+function varsayilanlaraDon() {
+  for (const k of Object.keys(VARSAYILAN)) ayar[k] = VARSAYILAN[k];
+  clearTimeout(kayitZamanlayici);
+  try { localStorage.removeItem(KAYIT_ANAHTARI); } catch (e) { /* yok say */ }
+  sonKayit = ayarSerilestir();   // varsayılanlar yeniden yazılmasın: kayıt silinmiş kalsın
+  ayarlariUygula();
+}
+fG.add({ f: varsayilanlaraDon }, 'f').name('Varsayılanlara dön (ayarlar)');
+gui.onChange(kaydetPlanla);
+const yuklenenAyarSayisi = TEMIZ_MOD ? 0 : kayitliAyarlariOku();
+sonKayit = ayarSerilestir();
+if (yuklenenAyarSayisi > 0) ayarlariUygula();
+// panel dışı değişiklikleri de yakala (HUD, tekerlek, tuşlar, test API'si): değişiklik varsa gecikmeli kaydet
+setInterval(() => { if (!TEMIZ_MOD && ayarSerilestir() !== sonKayit) kaydetPlanla(); }, 500);
 
 function sayaclariSifirla() { isabetSayaci = 0; for (const h of hedefler) h.isabet = 0; isabetKayitlari.length = 0; }
 function isinla(x, z, yawDerece = 0) {
@@ -1636,6 +1707,8 @@ window.__vurus = {
   tusBas(kod, basili = true) { tuslar[kod] = !!basili; return !!tuslar[kod]; },
   egimAyarla(derece) { return egimAyarla(derece, true); },
   sesBaslat,
+  kayit() { return { anahtar: KAYIT_ANAHTARI, temizMod: TEMIZ_MOD, yuklenenAyarSayisi, simdiKaydet: () => kaydetSimdi() }; },
+  varsayilanlaraDon,
   // tanı: hata ayıklama çizimlerinin o anki durumu (sarı/mavi yayın uç noktaları, kilitli hedef işareti)
   cizimler() {
     hataGorselleriGuncelle();

@@ -27,6 +27,13 @@ Ekranın alt-ortasında her zaman görünür ("Yay eğimi", derece; 0'da "yatay"
 lil-gui'deki "Yay eğimi" ile aynı değeri kullanır (tek kaynak). Planlanan yay çizimi hemen güncellenir;
 sürmekte olan vuruşun kilitli yayı değişmez (kurulmada kilit öncesiyse yeni eğimi takip eder), bir sonraki vuruş yeni eğimi kullanır.
 
+### Kalıcı ayarlar
+Paneldeki tüm ayarlar, HUD'daki yay eğimi, sessiz durumu ve hata ayıklama görselleri tarayıcının `localStorage`'ına
+(`vurus_ayarlar_v1`) her değişiklikten kısa süre sonra kaydedilir ve sayfa açılışında geri yüklenir. Kayıttaki bilinmeyen
+anahtarlar, aralık dışı ya da türü yanlış değerler yok sayılır (varsayılan kullanılır); bozuk kayıt sayfayı kırmaz.
+`_` ile başlayan iç ayarlar kaydedilmez. Panelde "Varsayılanlara dön (ayarlar)" kaydı siler ve her şeyi varsayılana çeker.
+**Testler için:** `index.html?temiz=1` ile açılınca kayıt ne okunur ne yazılır (`adimla` ölçümleri kayıtlı ayarlardan etkilenmez).
+
 ### Hata ayıklama görselleri (H)
 Planlanan yay (forehand sarı, backhand mavi), vuruş düzlemi, nişan çizgisi ve kırmızı hedef noktası işareti her zaman
 o anki nişangahı izler; vuruş sürerken de "şimdi vursam" yayını gösterir (o anki eğim ve alçalma önizlemesiyle;
@@ -123,6 +130,8 @@ Not: Sopanın ucu göğüs pivotundan ~1.17 m uzağa erişir. Direk başlangıç
   `alcalmaHedef`, `onizlemeAlcalma`, `pelvisY`, `dirsek` (dirsek/omuz konumları, kalkma ağırlıkları),
   `kurulmaSure`, `ayniTipKombo`; `temas` içinde `hedefIsabetBolgesiMesafe`, `hedefPivotMesafe`;
   `nisanNoktaya` artık `kalanAciDerece` de döndürür.
+- Ek: `cizimler()` (hata ayıklama yaylarının uç noktaları, hedef ve kilitli hedef işaretleri), `kayit()`
+  (kayıt anahtarı, temiz mod, yüklenen ayar sayısı), `varsayilanlaraDon()`
 - Ek: `tusBas(kod, basili)` (ör. `tusBas('KeyW', true)`, `tusBas('ShiftLeft', true)`), `egimAyarla(derece)`, `sesBaslat()`
 - `durum()` ek alanları: `egim`, `hud`, `vurustaHareket`, `karakterHizi`, `ses` (`temasSesiSayisi`, `gercekCalinan`,
   `sonTur`, `sonSiddet`, `sonPerde`, `savurmaSesiSayisi`, `baglamDurumu`). `temasSesiSayisi` ses mantığının tetiklenme sayısıdır;
