@@ -26,8 +26,9 @@ Amaç: "nişangah nereyi gösteriyorsa sopa oraya vurur" hissini göstermek.
 ### Otomatik yay eğimi (E)
 Açıkken yay eğimi, kameranın nişan pitch'inin doğrusal fonksiyonudur: en aşağı nişan (kamera sınırı −75°) →
 "Oto eğim min", en yukarı nişan (+70°) → "Oto eğim max", arası doğrusal (varsayılan −30° / +45°; min > max da
-çalışır). Sağ tık varsayılan olarak aynı eğim değerini kullanır; "Sağ tıkta oto eğimi ters çevir" açıksa backhand'e
-eksi işaretlisi uygulanır (bu durumda yukarı nişanda iki vuruş da yükselerek savurur). Otomatik eğim kurulmada nişanla
+çalışır). "Sağ tıkta oto eğimi ters çevir" varsayılan olarak açıktır: backhand'e oto eğimin eksi işaretlisi uygulanır,
+böylece yukarı nişanda iki vuruş da yükselerek savurur. Kapatılırsa sağ tık forehand'le aynı eğim değerini kullanır
+(o zaman backhand yukarı nişanda alçalarak savurur). Otomatik eğim kurulmada nişanla
 birlikte değişir, vuruş fazı başında kilitlenir. Açıkken tekerlek / 1-2 / oklar / HUD / panel eğimi değiştirmez
 (elle değer saklı kalır, kapatınca geri gelir); HUD hesaplanan (forehand) eğimi canlı ve "OTO" etiketiyle gösterir.
 Panel: "Otomatik eğim" klasörü. Ayarlar kalıcıdır; "Varsayılanlara dön" otomatiği kapatır.
@@ -39,7 +40,8 @@ sürmekte olan vuruşun kilitli yayı değişmez (kurulmada kilit öncesiyse yen
 
 ### Kalıcı ayarlar
 Paneldeki tüm ayarlar, HUD'daki yay eğimi, sessiz durumu ve hata ayıklama görselleri tarayıcının `localStorage`'ına
-(`vurus_ayarlar_v1`) her değişiklikten kısa süre sonra kaydedilir ve sayfa açılışında geri yüklenir. Kayıttaki bilinmeyen
+(`vurus_ayarlar_v2`) her değişiklikten kısa süre sonra kaydedilir ve sayfa açılışında geri yüklenir. Eski `vurus_ayarlar_v1`
+kaydı bir kereliğine v2'ye taşınır: "Sağ tıkta oto eğimi ters çevir" yeni varsayılana (açık) geçer, diğer ayarlar korunur. Kayıttaki bilinmeyen
 anahtarlar, aralık dışı ya da türü yanlış değerler yok sayılır (varsayılan kullanılır); bozuk kayıt sayfayı kırmaz.
 `_` ile başlayan iç ayarlar kaydedilmez. Panelde "Varsayılanlara dön (ayarlar)" kaydı siler ve her şeyi varsayılana çeker.
 **Testler için:** `index.html?temiz=1` ile açılınca kayıt ne okunur ne yazılır (`adimla` ölçümleri kayıtlı ayarlardan etkilenmez).

@@ -120,7 +120,7 @@ const ayar = {
   kameraX: 0.55, kameraY: 0.12, kameraUzaklik: 2.4, fov: 70,
   hataAyiklama: true,
   vurustaHareket: true,
-  otoEgim: false, otoEgimMin: -30, otoEgimMax: 45, otoEgimTersSag: false,   // otomatik yay eğimi (E)
+  otoEgim: false, otoEgimMin: -30, otoEgimMax: 45, otoEgimTersSag: true,   // otomatik yay eğimi (E); sağ tıkta ters (karar: varsayılan açık)
   alcalma: 1.0,   // alçak hedefe alçalma üst sınırı (0 = kapalı)
   kalcaInisi: 0.11,   // tam alçalmada kalça inişi (m): hafif diz kırma
   ayniTipEkKurulma: 0.12,   // aynı tip art arda vuruşta kurulmaya eklenen süre (s)
@@ -1600,7 +1600,12 @@ hudGuncelle();
 //  Paneldeki tüm ayarlar + HUD yay eğimi + sessiz + hata ayıklama görselleri kaydedilir.
 //  "_" ile başlayan iç ayarlar kaydedilmez. ?temiz=1 ile kayıt ne okunur ne yazılır (testler için).
 // =====================================================================
-const KAYIT_ANAHTARI = 'vurus_ayarlar_v1';
+// v2: "Sağ tıkta oto eğimi ters çevir" varsayılanı açık oldu. Eski (v1) kayıt bir kereliğine v2'ye taşınır;
+// bu ayar hariç tutulur (yeni varsayılana geçer), diğer ayarlar korunur.
+const KAYIT_ANAHTARI = 'vurus_ayarlar_v2';
+const ESKI_KAYIT_ANAHTARI = 'vurus_ayarlar_v1';
+const GECISTE_SIFIRLANAN = ['otoEgimTersSag'];
+let kayitGecisi = false;   // v1 -> v2 taşındı mı (bu açılışta)
 const TEMIZ_MOD = new URLSearchParams(location.search).get('temiz') === '1';
 const VARSAYILAN = {};
 for (const k of Object.keys(ayar)) if (!k.startsWith('_')) VARSAYILAN[k] = ayar[k];
@@ -1610,14 +1615,17 @@ for (const c of gui.controllersRecursive()) {
   if (c.object === ayar && typeof ayar[c.property] === 'number') ARALIK[c.property] = [c._min, c._max];
 }
 function kayitliAyarlariOku() {
-  let ham = null;
-  try { ham = localStorage.getItem(KAYIT_ANAHTARI); } catch (e) { return 0; }
+  let ham = null, haric = [];
+  try {
+    ham = localStorage.getItem(KAYIT_ANAHTARI);
+    if (!ham) { ham = localStorage.getItem(ESKI_KAYIT_ANAHTARI); if (ham) { kayitGecisi = true; haric = GECISTE_SIFIRLANAN; } }
+  } catch (e) { return 0; }
   if (!ham) return 0;
   let veri; try { veri = JSON.parse(ham); } catch (e) { return 0; }   // bozuk JSON: varsayılanlar
   if (!veri || typeof veri !== 'object' || Array.isArray(veri)) return 0;
   let n = 0;
   for (const k of Object.keys(VARSAYILAN)) {
-    if (!(k in veri)) continue;
+    if (!(k in veri) || haric.includes(k)) continue;
     const v = veri[k], vars = VARSAYILAN[k];
     if (typeof vars === 'number') {
       if (typeof v !== 'number' || !Number.isFinite(v)) continue;
@@ -1653,7 +1661,7 @@ function ayarlariUygula() {
 function varsayilanlaraDon() {
   for (const k of Object.keys(VARSAYILAN)) ayar[k] = VARSAYILAN[k];
   clearTimeout(kayitZamanlayici);
-  try { localStorage.removeItem(KAYIT_ANAHTARI); } catch (e) { /* yok say */ }
+  try { localStorage.removeItem(KAYIT_ANAHTARI); localStorage.removeItem(ESKI_KAYIT_ANAHTARI); } catch (e) { /* yok say */ }
   sonKayit = ayarSerilestir();   // varsayılanlar yeniden yazılmasın: kayıt silinmiş kalsın
   ayarlariUygula();
 }
@@ -1661,6 +1669,9 @@ fG.add({ f: varsayilanlaraDon }, 'f').name('Varsayılanlara dön (ayarlar)');
 gui.onChange(kaydetPlanla);
 const yuklenenAyarSayisi = TEMIZ_MOD ? 0 : kayitliAyarlariOku();
 sonKayit = ayarSerilestir();
+if (kayitGecisi && !TEMIZ_MOD) {   // bir kerelik geçiş: v2'yi hemen yaz, v1'i sil
+  try { localStorage.setItem(KAYIT_ANAHTARI, sonKayit); localStorage.removeItem(ESKI_KAYIT_ANAHTARI); } catch (e) { /* yok say */ }
+}
 if (yuklenenAyarSayisi > 0) ayarlariUygula();
 // panel dışı değişiklikleri de yakala (HUD, tekerlek, tuşlar, test API'si): değişiklik varsa gecikmeli kaydet
 setInterval(() => { if (!TEMIZ_MOD && ayarSerilestir() !== sonKayit) kaydetPlanla(); }, 500);
@@ -1762,7 +1773,7 @@ window.__vurus = {
   egimAyarla(derece) { return egimAyarla(derece, true); },
   otoEgimAyarla(acik) { return otoEgimAyarla(acik); },
   sesBaslat,
-  kayit() { return { anahtar: KAYIT_ANAHTARI, temizMod: TEMIZ_MOD, yuklenenAyarSayisi, simdiKaydet: () => kaydetSimdi() }; },
+  kayit() { return { anahtar: KAYIT_ANAHTARI, temizMod: TEMIZ_MOD, yuklenenAyarSayisi, gecis: kayitGecisi, simdiKaydet: () => kaydetSimdi() }; },
   varsayilanlaraDon,
   // tanı: hata ayıklama çizimlerinin o anki durumu (sarı/mavi yayın uç noktaları, kilitli hedef işareti)
   cizimler() {
