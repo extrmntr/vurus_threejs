@@ -832,8 +832,10 @@ function nisanHesapla() {
     }
   }
   // önizleme: vuruş şimdi başlasa uygulanacak alçalmayla
-  onizlemeAlcalma = vurus.faz === 'bekleme' ? alcalmaHesapla(nisanNoktasi) : kar.alcalma;
-  cerceveKur(onizlemeCerceve, pivotAlA(onizlemeAlcalma, _m2), nisanNoktasi);
+  // önizleme her zaman (vuruş sürerken de) o anki nişanı izler: "şimdi vursam" yayı.
+  // Gerçek vuruş yine vurus.cerceve (kilitli) ile oynar; bu çerçeve yalnız hata ayıklama çizimi içindir.
+  onizlemeAlcalma = alcalmaHesapla(nisanNoktasi);
+  cerceveKur(onizlemeCerceve, pivotAlA(onizlemeAlcalma, _m2), nisanNoktasi, onizlemeAlcalma);
 }
 let nisanNesnesi = 'yok';   // tanı: nişan ışınının çarptığı nesne
 let onizlemeAlcalma = 0;
@@ -1210,6 +1212,9 @@ function savurmaGuncelle() {
 const hataGrubu = new THREE.Group(); sahne.add(hataGrubu);
 const hedefIsareti = new THREE.Mesh(new THREE.SphereGeometry(0.045, 12, 8), new THREE.MeshBasicMaterial({ color: 0xff3355, depthTest: false }));
 hedefIsareti.renderOrder = 10; hataGrubu.add(hedefIsareti);
+// vuruş fazı başında kilitlenen hedef: küçük, yeşil
+const kilitliIsareti = new THREE.Mesh(new THREE.SphereGeometry(0.028, 10, 8), new THREE.MeshBasicMaterial({ color: 0x33ff77, depthTest: false }));
+kilitliIsareti.renderOrder = 11; kilitliIsareti.visible = false; hataGrubu.add(kilitliIsareti);
 function cizgi(renk, n, opak = 1) {
   const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
   const l = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: renk, transparent: opak < 1, opacity: opak, depthTest: false }));
@@ -1243,15 +1248,18 @@ function hataGorselleriGuncelle() {
   hataGrubu.visible = ayar.hataAyiklama;
   if (!ayar.hataAyiklama) return;
   const aktif = vurus.faz !== 'bekleme';
-  const c = aktif ? vurus.cerceve : onizlemeCerceve;
-  hedefIsareti.position.copy(aktif && vurus.kilitli ? vurus.cerceve.T : nisanNoktasi);
-  hedefIsareti.material.color.set(aktif && vurus.kilitli ? 0x33ff77 : 0xff3355);
+  // Tüm planlama çizimleri (yay, düzlem, nişan çizgisi, hedef noktası) vuruş sürerken de canlı nişanı izler;
+  // gerçekten kilitlenen hedef ayrı, küçük yeşil işaretle gösterilir.
+  const c = onizlemeCerceve;
+  hedefIsareti.position.copy(nisanNoktasi);
+  kilitliIsareti.visible = aktif && vurus.kilitli;
+  if (kilitliIsareti.visible) kilitliIsareti.position.copy(vurus.cerceve.T);
   if (aktif) {
     yayCizgiF.visible = vurus.sigma === 1; yayCizgiB.visible = vurus.sigma === -1;
     yayCiz(vurus.sigma === 1 ? yayCizgiF : yayCizgiB, c, vurus.sigma);
   } else { yayCizgiF.visible = yayCizgiB.visible = true; yayCiz(yayCizgiF, c, 1); yayCiz(yayCizgiB, c, -1); }
   cizgiAyarla(nisanCizgi, c.pivot, c.T);
-  temasIsareti.position.copy(c.pivot).addScaledVector(c.d, ayar.erisim + SOPA.boy - SOPA.merkez);
+  temasIsareti.position.copy(c.pivot).addScaledVector(c.d, (c.erisim ?? ayar.erisim) + SOPA.boy - SOPA.merkez);
   // vuruş düzlemi: d ve s eksenlerini içerir
   _n.crossVectors(c.d, c.s).normalize();
   _m4.makeBasis(c.d, c.s, _n).setPosition(c.pivot); duzlem.matrix.copy(_m4);
@@ -1466,7 +1474,8 @@ let egimKontrol = null;   // lil-gui denetleyicisi (panel oluşturulunca atanır
 function egimDegisti() {
   hudGuncelle();
   if (egimKontrol) egimKontrol.updateDisplay();
-  cerceveKur(onizlemeCerceve, pivotAl(_m4v), nisanNoktasi);
+  onizlemeAlcalma = alcalmaHesapla(nisanNoktasi);
+  cerceveKur(onizlemeCerceve, pivotAlA(onizlemeAlcalma, _m4v), nisanNoktasi, onizlemeAlcalma);
   if (vurus.faz === 'kurulma' && !vurus.kilitli) cerceveKur(vurus.cerceve, pivotAl(_m4v), nisanNoktasi);
 }
 const _m4v = new V3();
@@ -1627,6 +1636,12 @@ window.__vurus = {
   tusBas(kod, basili = true) { tuslar[kod] = !!basili; return !!tuslar[kod]; },
   egimAyarla(derece) { return egimAyarla(derece, true); },
   sesBaslat,
+  // tanı: hata ayıklama çizimlerinin o anki durumu (sarı/mavi yayın uç noktaları, kilitli hedef işareti)
+  cizimler() {
+    hataGorselleriGuncelle();
+    const uc = (l) => { const a = l.geometry.attributes.position.array, n = YAY_N - 1; return { gorunur: l.visible, bas: { x: +a[0].toFixed(4), y: +a[1].toFixed(4), z: +a[2].toFixed(4) }, son: { x: +a[n * 3].toFixed(4), y: +a[n * 3 + 1].toFixed(4), z: +a[n * 3 + 2].toFixed(4) } }; };
+    return { forehandYay: uc(yayCizgiF), backhandYay: uc(yayCizgiB), hedefIsareti: v3(hedefIsareti.position), kilitliIsareti: kilitliIsareti.visible ? v3(kilitliIsareti.position) : null };
+  },
   ayarlar: ayar,
   SABIT_DT,
 };

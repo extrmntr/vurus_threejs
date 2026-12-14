@@ -27,6 +27,12 @@ Ekranın alt-ortasında her zaman görünür ("Yay eğimi", derece; 0'da "yatay"
 lil-gui'deki "Yay eğimi" ile aynı değeri kullanır (tek kaynak). Planlanan yay çizimi hemen güncellenir;
 sürmekte olan vuruşun kilitli yayı değişmez (kurulmada kilit öncesiyse yeni eğimi takip eder), bir sonraki vuruş yeni eğimi kullanır.
 
+### Hata ayıklama görselleri (H)
+Planlanan yay (forehand sarı, backhand mavi), vuruş düzlemi, nişan çizgisi ve kırmızı hedef noktası işareti her zaman
+o anki nişangahı izler; vuruş sürerken de "şimdi vursam" yayını gösterir (o anki eğim ve alçalma önizlemesiyle;
+vuruş sürerken yalnız o vuruşun tipi çizilir). Gerçek vuruş yine vuruş fazı başında kilitlenen çerçeveyle oynar;
+kilitlenen hedef noktası ayrı, küçük yeşil bir işaretle gösterilir.
+
 ### Koşarken vuruş
 - Vuruşta gövde, kamera yaw'ına değil, karakterden hedef noktasına giden yönün yatay bileşenine döner (kurulma
   boyunca nişanı takip eder, kilitte sabitlenir). Böylece kameranın sağ omuz ofsetinden gelen paralaks (yakın
