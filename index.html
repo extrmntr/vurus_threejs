@@ -121,6 +121,7 @@ const ayar = {
   hataAyiklama: true,
   vurustaHareket: true,
   otoEgim: false, otoEgimMin: -30, otoEgimMax: 45, otoEgimTersSag: true,   // otomatik yay eğimi (E); sağ tıkta ters (karar: varsayılan açık)
+  npcCan: 100, npcTabanHasar: 38, npcBasCarpani: 1.6, npcItme: 1.0,   // NPC can/hasar/ragdoll itmesi
   alcalma: 1.0,   // alçak hedefe alçalma üst sınırı (0 = kapalı)
   kalcaInisi: 0.11,   // tam alçalmada kalça inişi (m): hafif diz kırma
   ayniTipEkKurulma: 0.12,   // aynı tip art arda vuruşta kurulmaya eklenen süre (s)
@@ -442,6 +443,7 @@ function hedefleriSifirla() {
   for (const k of kutular) k.sifirla();
   for (const s of sarkaclar) s.sifirla();
   kukla.sifirla();
+  npcSifirla();   // NPC'ler canlanır ve yerine döner
   for (const iz of izler) iz.removeFromParent();
   izler.length = 0;
 }
@@ -449,6 +451,7 @@ function hedefleriSifirla() {
 // Hedef fiziği
 const _hn = new V3(), _ht = new V3();
 function hedefFizigi(dt) {
+  npcAdim(dt);
   // kutular: hız, yerçekimi, zemin sekmesi, sönüm
   for (const k of kutular) {
     k.hiz.y -= YERCEKIMI * dt;
@@ -502,33 +505,65 @@ function hedefFizigi(dt) {
 const beyaz = new THREE.MeshStandardMaterial({ color: 0xe9e9e9, roughness: 0.38, metalness: 0.05 });
 const koyu = new THREE.MeshStandardMaterial({ color: 0x3a3d42, roughness: 0.5, metalness: 0.1 });
 const karakterGrubu = new THREE.Group(); sahne.add(karakterGrubu);
-function parca(geo, mat) { const m = new THREE.Mesh(geo, mat); m.castShadow = true; m.receiveShadow = true; karakterGrubu.add(m); return m; }
-const uzuv = (r, boy, mat = beyaz) => parca(new THREE.CapsuleGeometry(r, Math.max(boy - r * 1.2, 0.01), 4, 12), mat);
-const eklem = (r) => parca(new THREE.SphereGeometry(r, 14, 10), koyu);
-
-const M = {
-  pelvis: parca(new THREE.SphereGeometry(1, 20, 14), beyaz),
-  karin: uzuv(0.095, KEMIK.omurga),
-  gogus: parca(new THREE.SphereGeometry(1, 24, 16), beyaz),
-  boyun: uzuv(0.05, 0.12, koyu),
-  bas: parca(new THREE.SphereGeometry(1, 24, 18), beyaz),
-  klavikula: [uzuv(0.055, 0.2), uzuv(0.055, 0.2)],
-  ustKol: [uzuv(0.052, KEMIK.ustKol), uzuv(0.052, KEMIK.ustKol)],
-  altKol: [uzuv(0.044, KEMIK.altKol), uzuv(0.044, KEMIK.altKol)],
-  el: [parca(new THREE.SphereGeometry(1, 12, 10), beyaz), parca(new THREE.SphereGeometry(1, 12, 10), beyaz)],
-  uyluk: [uzuv(0.078, KEMIK.uyluk), uzuv(0.078, KEMIK.uyluk)],
-  baldir: [uzuv(0.062, KEMIK.baldir), uzuv(0.062, KEMIK.baldir)],
-  ayak: [parca(new THREE.BoxGeometry(0.1, 0.07, 0.25), beyaz), parca(new THREE.BoxGeometry(0.1, 0.07, 0.25), beyaz)],
-  omuzE: [eklem(0.062), eklem(0.062)], dirsekE: [eklem(0.048), eklem(0.048)], bilekE: [eklem(0.038), eklem(0.038)],
-  kalcaE: [eklem(0.075), eklem(0.075)], dizE: [eklem(0.064), eklem(0.064)], ayakBilekE: [eklem(0.052), eklem(0.052)],
-  boyunE: eklem(0.055),
-};
-M.pelvis.scale.set(0.17, 0.11, 0.12);
-M.gogus.scale.set(0.21, 0.19, 0.125);
-M.bas.scale.set(0.1, 0.125, 0.11);
-M.el[0].scale.set(0.045, 0.055, 0.04); M.el[1].scale.set(0.045, 0.055, 0.04);
-// başın yüz yönünü gösteren ince koyu bant (vizör)
-const vizor = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.25, 0.4), koyu); vizor.position.set(0, 0.15, -0.8); M.bas.add(vizor);
+// Mannequin kurucusu: oyuncu ve NPC'ler aynı modeli kullanır (grup ve malzemeler parametre).
+function mannequinKur(grup, gMat, eMat) {
+  const parca = (geo, mat) => { const m = new THREE.Mesh(geo, mat); m.castShadow = true; m.receiveShadow = true; grup.add(m); return m; };
+  const uzuv = (r, boy, mat = gMat) => parca(new THREE.CapsuleGeometry(r, Math.max(boy - r * 1.2, 0.01), 4, 12), mat);
+  const eklem = (r) => parca(new THREE.SphereGeometry(r, 14, 10), eMat);
+  const M = {
+    pelvis: parca(new THREE.SphereGeometry(1, 20, 14), gMat),
+    karin: uzuv(0.095, KEMIK.omurga),
+    gogus: parca(new THREE.SphereGeometry(1, 24, 16), gMat),
+    boyun: uzuv(0.05, 0.12, eMat),
+    bas: parca(new THREE.SphereGeometry(1, 24, 18), gMat),
+    klavikula: [uzuv(0.055, 0.2), uzuv(0.055, 0.2)],
+    ustKol: [uzuv(0.052, KEMIK.ustKol), uzuv(0.052, KEMIK.ustKol)],
+    altKol: [uzuv(0.044, KEMIK.altKol), uzuv(0.044, KEMIK.altKol)],
+    el: [parca(new THREE.SphereGeometry(1, 12, 10), gMat), parca(new THREE.SphereGeometry(1, 12, 10), gMat)],
+    uyluk: [uzuv(0.078, KEMIK.uyluk), uzuv(0.078, KEMIK.uyluk)],
+    baldir: [uzuv(0.062, KEMIK.baldir), uzuv(0.062, KEMIK.baldir)],
+    ayak: [parca(new THREE.BoxGeometry(0.1, 0.07, 0.25), gMat), parca(new THREE.BoxGeometry(0.1, 0.07, 0.25), gMat)],
+    omuzE: [eklem(0.062), eklem(0.062)], dirsekE: [eklem(0.048), eklem(0.048)], bilekE: [eklem(0.038), eklem(0.038)],
+    kalcaE: [eklem(0.075), eklem(0.075)], dizE: [eklem(0.064), eklem(0.064)], ayakBilekE: [eklem(0.052), eklem(0.052)],
+    boyunE: eklem(0.055),
+  };
+  M.pelvis.scale.set(0.17, 0.11, 0.12);
+  M.gogus.scale.set(0.21, 0.19, 0.125);
+  M.bas.scale.set(0.1, 0.125, 0.11);
+  M.el[0].scale.set(0.045, 0.055, 0.04); M.el[1].scale.set(0.045, 0.055, 0.04);
+  // başın yüz yönünü gösteren ince koyu bant (vizör)
+  const vizor = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.25, 0.4), eMat); vizor.position.set(0, 0.15, -0.8); M.bas.add(vizor);
+  return M;
+}
+const M = mannequinKur(karakterGrubu, beyaz, koyu);
+// Mannequin parçalarını bir iskelet pozuna yerleştir. P: { pelvis, pelvisQ, gogus, gogusQ, boyun, bas, basQ,
+// omuz[2], dirsek[2], el[2], elYon[2], kalca[2], diz[2], bilek[2], ayakQ[2] } (dünya konumları/dönüşleri)
+const _myv = new V3(), _myt = new V3();
+function uzuvYerlestir(m, a, b) {
+  m.position.addVectors(a, b).multiplyScalar(0.5);
+  _myv.subVectors(b, a); const l = _myv.length(); if (l > 1e-6) m.quaternion.setFromUnitVectors(YUKARI, _myv.divideScalar(l));
+}
+function mannequinYerlestir(M, P) {
+  M.pelvis.position.copy(P.pelvis); M.pelvis.quaternion.copy(P.pelvisQ);
+  uzuvYerlestir(M.karin, P.pelvis, P.gogus);
+  M.gogus.position.set(0, 0.03, 0).applyQuaternion(P.gogusQ).add(P.gogus); M.gogus.quaternion.copy(P.gogusQ);
+  uzuvYerlestir(M.boyun, P.boyun, P.bas);
+  M.boyunE.position.copy(P.boyun);
+  M.bas.position.copy(P.bas); M.bas.quaternion.copy(P.basQ);
+  for (let i = 0; i < 2; i++) {
+    uzuvYerlestir(M.klavikula[i], P.boyun, P.omuz[i]);
+    uzuvYerlestir(M.ustKol[i], P.omuz[i], P.dirsek[i]);
+    uzuvYerlestir(M.altKol[i], P.dirsek[i], P.el[i]);
+    M.omuzE[i].position.copy(P.omuz[i]); M.dirsekE[i].position.copy(P.dirsek[i]);
+    M.bilekE[i].position.copy(P.el[i]).addScaledVector(_myt.subVectors(P.el[i], P.dirsek[i]).normalize(), -0.03);
+    M.el[i].position.copy(P.el[i]); M.el[i].quaternion.setFromUnitVectors(YUKARI, P.elYon[i]);
+    uzuvYerlestir(M.uyluk[i], P.kalca[i], P.diz[i]);
+    uzuvYerlestir(M.baldir[i], P.diz[i], P.bilek[i]);
+    M.kalcaE[i].position.copy(P.kalca[i]); M.dizE[i].position.copy(P.diz[i]); M.ayakBilekE[i].position.copy(P.bilek[i]);
+    M.ayak[i].position.set(0, -0.045, -0.055).applyQuaternion(P.ayakQ[i]).add(P.bilek[i]);
+    M.ayak[i].quaternion.copy(P.ayakQ[i]);
+  }
+}
 
 // Sopa: LatheGeometry profili (yarıçap, y)
 const sopaProfil = [[0.0, 0], [0.028, 0], [0.031, 0.008], [0.026, 0.018], [0.0145, 0.03], [0.0135, 0.06], [0.0145, 0.24],
@@ -537,6 +572,288 @@ const sopaMesh = new THREE.Mesh(new THREE.LatheGeometry(sopaProfil, 24), new THR
 const bant = new THREE.Mesh(new THREE.CylinderGeometry(0.0155, 0.0155, 0.19, 16), new THREE.MeshStandardMaterial({ color: 0x1c1c1e, roughness: 0.9 }));
 bant.position.y = 0.035 + 0.095; sopaMesh.add(bant);
 sopaMesh.castShadow = true; sahne.add(sopaMesh);
+
+// =====================================================================
+//  NPC'ler: oyuncuyla aynı mannequin; can, isabet tepkisi, ragdoll (kendi Verlet/PBD çözücümüz)
+// =====================================================================
+const NPC_TANIM = [
+  { ad: 'npc1', x: 2.0, z: -0.4, renk: 0xe6aaa4 },   // direk test konumundan (0.2, -1.5) erişim dışında
+  { ad: 'npc2', x: -0.6, z: -4.2, renk: 0xa9c0ea },
+  { ad: 'npc3', x: 3.2, z: 0.8, renk: 0xe6aaa4 },
+  { ad: 'npc4', x: -2.6, z: 1.6, renk: 0xa9c0ea },
+];
+const NPC_HIZ_REF = 24;            // m/s: bu temas hızında hız çarpanı 1
+// bölge çarpanları (baş: ayar.npcBasCarpani). Kollar gövdenin yanında sarktığı için savurma önce kola değer: gövde sayılır.
+const NPC_BOLGE_CARPAN = { bas: null, govde: 1.0, kol: 1.0, bacak: 0.6 };
+const NPC_YARICAP = 0.3;           // oyuncuyla çarpışma dairesi
+// Ragdoll noktaları
+const RD_AD = ['bas', 'boyun', 'gogus', 'pelvis', 'omuzL', 'omuzR', 'dirsekL', 'dirsekR', 'elL', 'elR',
+  'kalcaL', 'kalcaR', 'dizL', 'dizR', 'bilekL', 'bilekR', 'ucL', 'ucR'];
+const RD_YARICAP = [0.12, 0.06, 0.13, 0.12, 0.06, 0.06, 0.05, 0.05, 0.045, 0.045, 0.08, 0.08, 0.065, 0.065, 0.055, 0.055, 0.035, 0.035];
+const RD_KUTLE = [1.5, 1, 3, 3, 1, 1, 1, 1, 0.7, 0.7, 1.5, 1.5, 1, 1, 0.8, 0.8, 0.5, 0.5];
+// eşit uzunluk kısıtları (kemikler + gövde kutusunu katlanmaz yapan çaprazlar); dik tutan kısıt yok
+const RD_ESIT = [[3, 2], [2, 1], [1, 0], [1, 4], [1, 5], [2, 4], [2, 5], [4, 5], [4, 6], [6, 8], [5, 7], [7, 9],
+  [3, 10], [3, 11], [10, 11], [2, 10], [2, 11], [4, 10], [5, 11], [4, 11], [5, 10],
+  [10, 12], [12, 14], [11, 13], [13, 15], [14, 16], [15, 17], [12, 16], [13, 17]];
+// en az uzaklık kısıtları (dinlenme uzunluğunun oranı): baş gövdeye girmesin, uzuvlar tam katlanmasın
+const RD_MIN = [[0, 2, 0.92], [0, 3, 0.9], [0, 4, 0.8], [0, 5, 0.8], [10, 14, 0.38], [11, 15, 0.38], [4, 8, 0.3], [5, 9, 0.3],
+  [12, 2, 0.55], [13, 2, 0.55], [12, 13, 0.55], [14, 15, 0.45], [8, 2, 0.35], [9, 2, 0.35]];
+// menteşe: diz öne (+1), dirsek arkaya (-1) bükülür; ters bükülme bileşeni silinir
+const RD_MENTESE = [[10, 12, 14, 1], [11, 13, 15, 1], [4, 6, 8, -1], [5, 7, 9, -1]];
+const npcler = [];
+const _nq = new THREE.Quaternion(), _nq2 = new THREE.Quaternion(), _ne = new THREE.Euler(0, 0, 0, 'YXZ'), _nm = new THREE.Matrix4();
+const _na = new V3(), _nb = new V3(), _nc = new V3(), _nd = new V3(), _nf = new V3();
+function yeniIskelet() {
+  const v2 = () => [new V3(), new V3()], q2 = () => [new THREE.Quaternion(), new THREE.Quaternion()];
+  return { pelvis: new V3(), pelvisQ: new THREE.Quaternion(), gogus: new V3(), gogusQ: new THREE.Quaternion(), boyun: new V3(),
+    bas: new V3(), basQ: new THREE.Quaternion(), omuz: v2(), dirsek: v2(), el: v2(), elYon: v2(), kalca: v2(), diz: v2(), bilek: v2(), ayakQ: q2(), uc: v2() };
+}
+function canCubuguKur() {
+  const grup = new THREE.Group();
+  const arka = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.08), new THREE.MeshBasicMaterial({ color: 0x111111, transparent: true, opacity: 0.7 }));
+  const dolu = new THREE.Mesh(new THREE.PlaneGeometry(0.58, 0.05), new THREE.MeshBasicMaterial({ color: 0x3ad15a }));
+  dolu.position.z = 0.001; grup.add(arka, dolu); grup.renderOrder = 5; sahne.add(grup);
+  return { grup, dolu };
+}
+NPC_TANIM.forEach((t) => {
+  const grup = new THREE.Group(); sahne.add(grup);
+  const gMat = new THREE.MeshStandardMaterial({ color: t.renk, roughness: 0.4, metalness: 0.05, emissive: 0x000000 });
+  const Mn = mannequinKur(grup, gMat, koyu);
+  const n = { ad: t.ad, tur: 'npc', isabet: 0, hasarIsabet: 0, tanim: t, M: Mn, grup, gMat, P: yeniIskelet(),
+    poz: new V3(t.x, 0, t.z), yaw: 0, can: 100, canMax: 100, canli: true, rd: null, sonHasar: null, sonIsabetOldurdu: false,
+    tepki: { t: 9, yon: new V3(), siddet: 0 }, flas: 0, nefesFaz: npcler.length * 1.7, cubuk: canCubuguKur(), _sonParca: Mn.gogus, _sonBolge: 'govde' };
+  n.izEbeveyn = Mn.gogus;
+  for (const m of [Mn.pelvis, Mn.karin, Mn.gogus, Mn.bas, ...Mn.uyluk, ...Mn.baldir, ...Mn.ustKol, ...Mn.altKol]) { m.userData.npcAd = t.ad; nisanNesneleri.push(m); }
+  n.mesafe = (p, o) => npcMesafe(n, p, o);
+  n.it = (yon, hiz, nokta) => npcIt(n, yon, hiz, nokta);
+  npcler.push(n); hedefler.push(n);
+});
+// Ayakta bekleme pozu (+ nefes, isabet tepkisi): ayaklar yerde sabit, kollar sarkık, IK ile
+function npcAyaktaPoz(n) {
+  const P = n.P, yaw = n.yaw, t = simZaman;
+  const nefes = Math.sin(t * 2.1 + n.nefesFaz);
+  let env = 0; const tk = n.tepki;
+  if (tk.t < 0.7) { const u = tk.t / 0.7; env = Math.sin(Math.PI * Math.min(1, u * 1.6)) * (1 - u) * 1.6 * tk.siddet; }
+  _na.copy(tk.yon).multiplyScalar(0.10 * env);                         // vuruş yönünde yarım adım kayma (gövde)
+  _nq.setFromAxisAngle(YUKARI, yaw);
+  P.pelvis.set(0, 1.0 + 0.004 * nefes, 0).add(n.poz).addScaledVector(_na, 0.6);
+  P.pelvisQ.copy(_nq);
+  // gövde vuruş yönünde eğilir (eksen = yukarı x yön)
+  _nb.crossVectors(YUKARI, tk.yon); if (_nb.lengthSq() > 1e-8) _nb.normalize(); else _nb.set(1, 0, 0);
+  _nq2.setFromAxisAngle(_nb, 0.35 * env);
+  _ne.set(-0.03 + 0.015 * nefes, yaw, 0, 'YXZ'); P.gogusQ.setFromEuler(_ne).premultiply(_nq2);
+  P.gogus.set(0, KEMIK.omurga, 0).applyQuaternion(P.gogusQ).add(P.pelvis);
+  P.boyun.set(0, 0.13, 0).applyQuaternion(P.gogusQ).add(P.gogus);
+  P.bas.set(0, 0.125, 0).applyQuaternion(P.gogusQ).add(P.boyun);
+  P.basQ.copy(P.gogusQ);
+  for (let i = 0; i < 2; i++) {
+    const tr = i === 0 ? -1 : 1;
+    P.omuz[i].set(tr * KEMIK.omuzX, KEMIK.omuzY, 0).applyQuaternion(P.gogusQ).add(P.gogus);
+    _nc.set(tr * 0.06, -0.54, -0.04).applyQuaternion(P.gogusQ).add(P.omuz[i]);   // el hedefi: yanda sarkık
+    _nd.set(tr * 0.2, 0, 1).applyQuaternion(P.gogusQ);                            // dirsek geriye
+    ikiKemikIK(P.omuz[i], _nc, KEMIK.ustKol, KEMIK.altKol, _nd, P.dirsek[i], P.el[i]);
+    P.elYon[i].subVectors(P.el[i], P.dirsek[i]).normalize();
+    P.kalca[i].set(tr * KEMIK.kalcaX, KEMIK.kalcaY, 0).applyQuaternion(P.pelvisQ).add(P.pelvis);
+    yerelden(yaw, tr * 0.12, KEMIK.bilekY, 0, _nc).add(n.poz);
+    _nd.set(-Math.sin(yaw), 0.05, -Math.cos(yaw));
+    ikiKemikIK(P.kalca[i], _nc, KEMIK.uyluk, KEMIK.baldir, _nd, P.diz[i], P.bilek[i]);
+    P.ayakQ[i].setFromAxisAngle(YUKARI, yaw - tr * 0.12);
+    P.uc[i].set(0, -0.055, -0.15).applyQuaternion(P.ayakQ[i]).add(P.bilek[i]);
+  }
+}
+// ---- Ragdoll ----
+function rdNokta(P, i) {
+  switch (i) {
+    case 0: return P.bas; case 1: return P.boyun; case 2: return P.gogus; case 3: return P.pelvis;
+    case 4: return P.omuz[0]; case 5: return P.omuz[1]; case 6: return P.dirsek[0]; case 7: return P.dirsek[1];
+    case 8: return P.el[0]; case 9: return P.el[1]; case 10: return P.kalca[0]; case 11: return P.kalca[1];
+    case 12: return P.diz[0]; case 13: return P.diz[1]; case 14: return P.bilek[0]; case 15: return P.bilek[1];
+    case 16: return P.uc[0]; default: return P.uc[1];
+  }
+}
+function ragdollBaslat(n) {
+  const N = RD_AD.length, x = [], xo = [], w = [];
+  for (let i = 0; i < N; i++) { x.push(rdNokta(n.P, i).clone()); xo.push(rdNokta(n.P, i).clone()); w.push(1 / RD_KUTLE[i]); }
+  const kisit = [];
+  for (const [a, b] of RD_ESIT) kisit.push({ a, b, L: x[a].distanceTo(x[b]), min: false });
+  for (const [a, b, f] of RD_MIN) kisit.push({ a, b, L: x[a].distanceTo(x[b]) * f, min: true });
+  n.rd = { x, xo, w, kisit, durgun: 0, uyuyor: false, uykuZamani: null, baslangic: simZaman };
+}
+const _rv = new V3(), _rd = new V3(), _ro = { nokta: new V3(), normal: new V3() };
+function ragdollAdim(n, dt) {
+  const r = n.rd; if (r.uyuyor) return;
+  const N = r.x.length, sonum = Math.exp(-0.6 * dt), g = -YERCEKIMI * dt * dt;
+  let maxYer = 0;
+  for (let i = 0; i < N; i++) {
+    const x = r.x[i], xo = r.xo[i];
+    _rv.subVectors(x, xo).multiplyScalar(sonum);
+    xo.copy(x);
+    x.add(_rv); x.y += g;
+  }
+  for (let it = 0; it < 12; it++) {
+    for (const k of r.kisit) {
+      const A = r.x[k.a], B = r.x[k.b];
+      _rd.subVectors(B, A); const L = _rd.length(); if (L < 1e-9) continue;
+      if (k.min && L >= k.L) continue;
+      const wa = r.w[k.a], wb = r.w[k.b], fark = (L - k.L) / (L * (wa + wb));
+      A.addScaledVector(_rd, fark * wa); B.addScaledVector(_rd, -fark * wb);
+    }
+    // menteşeler: diz/dirsek ters bükülmesin
+    _na.subVectors(r.x[11], r.x[10]); _nb.subVectors(r.x[2], r.x[3]);
+    _nf.crossVectors(_nb, _na); const fl = _nf.length();
+    if (fl > 1e-6) {
+      _nf.divideScalar(fl);
+      for (const [a, b, c, isaret] of RD_MENTESE) {
+        const A = r.x[a], B = r.x[b], C = r.x[c];
+        _nc.subVectors(C, A); const l2 = _nc.lengthSq(); if (l2 < 1e-8) continue;
+        const t = clamp(_nd.subVectors(B, A).dot(_nc) / l2, 0, 1);
+        _nd.copy(A).addScaledVector(_nc, t); _nd.subVectors(B, _nd);          // B'nin A-C doğrusuna dik sapması
+        const s = _nd.dot(_nf) * isaret;
+        if (s < 0) B.addScaledVector(_nf, -s * isaret);
+      }
+    }
+    // çarpışmalar: zemin, duvarlar/direk (carpismaCoz), kutular
+    for (let i = 0; i < N; i++) {
+      const p = r.x[i], rr = RD_YARICAP[i];
+      if (p.y < rr) p.y = rr;
+      carpismaCoz(p, rr, null);
+      for (const kb of kutular) { const d = kb.mesafe(p, _ro); if (d < rr) p.addScaledVector(_ro.normal, rr - d); }
+    }
+  }
+  // zemin sürtünmesi + durgunluk ölçümü + NaN koruması
+  for (let i = 0; i < N; i++) {
+    const p = r.x[i], po = r.xo[i];
+    if (!Number.isFinite(p.x + p.y + p.z)) { p.copy(po); continue; }
+    if (p.y <= RD_YARICAP[i] + 0.002) { const f = 0.82; po.x = p.x - (p.x - po.x) * f; po.z = p.z - (p.z - po.z) * f; }
+    maxYer = Math.max(maxYer, p.distanceTo(po));
+  }
+  r.sonMaxYer = maxYer;
+  // durgunluk eşiği: adım başına 0.6 mm (~0.07 m/s) altında 0.5 s kalırsa uyur
+  if (maxYer < 0.0006) { r.durgun += dt; if (r.durgun > 0.5) { r.uyuyor = true; r.uykuZamani = simZaman; } } else r.durgun = 0;
+}
+function ragdollUyandir(n) { if (n.rd) { n.rd.uyuyor = false; n.rd.durgun = 0; } }
+// isabet noktası yakınındaki noktalara (sopa ucu hızı yönünde) itme
+function ragdollIt(n, nokta, yon, hiz) {
+  const r = n.rd, dv = Math.min(hiz * 0.11, 7) * ayar.npcItme * SABIT_DT;
+  for (let i = 0; i < r.x.length; i++) {
+    const d2 = r.x[i].distanceToSquared(nokta), w = Math.exp(-d2 / (2 * 0.35 * 0.35));
+    r.xo[i].addScaledVector(yon, -dv * w); r.xo[i].y -= dv * w * 0.15;   // biraz da yukarı
+  }
+  ragdollUyandir(n);
+}
+// Ragdoll noktalarından mesh pozu: kemik uçları noktalardan, dönüşler nokta çiftlerinden
+function bazQ(xEks, yYak, out) {
+  _na.copy(xEks).normalize(); _nb.copy(yYak).addScaledVector(_na, -_na.dot(yYak)).normalize();
+  _nc.crossVectors(_na, _nb); _nm.makeBasis(_na, _nb, _nc); return out.setFromRotationMatrix(_nm);
+}
+function ragdollPoz(n) {
+  const P = n.P, x = n.rd.x;
+  for (let i = 0; i < x.length; i++) rdNokta(P, i).copy(x[i]);
+  bazQ(_nf.subVectors(x[11], x[10]), _rv.subVectors(x[2], x[3]), P.pelvisQ);
+  bazQ(_nf.subVectors(x[5], x[4]), _rv.subVectors(x[1], x[2]), P.gogusQ);
+  bazQ(_nf.subVectors(x[5], x[4]), _rv.subVectors(x[0], x[1]), P.basQ);
+  for (let i = 0; i < 2; i++) {
+    P.elYon[i].subVectors(P.el[i], P.dirsek[i]).normalize();
+    // ayak: -z = bilekten uca, y ~ bilekten dize
+    _nc.subVectors(P.bilek[i], P.uc[i]).normalize();
+    _nb.subVectors(P.diz[i], P.bilek[i]);
+    _na.crossVectors(_nb, _nc).normalize(); _nb.crossVectors(_nc, _na);
+    _nm.makeBasis(_na, _nb, _nc); P.ayakQ[i].setFromRotationMatrix(_nm);
+  }
+}
+// ---- Hasar ve isabet ----
+const _nseg = new V3();
+function kapsulMesafe(p, a, b, r, o) {
+  _nseg.subVectors(b, a); const l2 = _nseg.lengthSq();
+  const t = l2 > 1e-9 ? clamp(_rd.subVectors(p, a).dot(_nseg) / l2, 0, 1) : 0;
+  _rv.copy(a).addScaledVector(_nseg, t);
+  o.normal.subVectors(p, _rv); const l = o.normal.length();
+  if (l < 1e-6) o.normal.set(0, 1, 0); else o.normal.divideScalar(l);
+  o.nokta.copy(_rv).addScaledVector(o.normal, r);
+  return l - r;
+}
+const _npo = { nokta: new V3(), normal: new V3() };
+function npcMesafe(n, p, o) {
+  const P = n.P;
+  if (p.distanceToSquared(P.pelvis) > 1.6 * 1.6) return 10;
+  let en = kapsulMesafe(p, P.pelvis, P.boyun, 0.16, o), parca = n.M.gogus, bolge = 'govde';
+  const dene = (d, m, b) => { if (d < en) { en = d; o.nokta.copy(_npo.nokta); o.normal.copy(_npo.normal); parca = m; bolge = b; } };
+  dene(kapsulMesafe(p, P.bas, P.bas, 0.13, _npo), n.M.bas, 'bas');
+  for (let i = 0; i < 2; i++) {
+    dene(kapsulMesafe(p, P.omuz[i], P.dirsek[i], 0.06, _npo), n.M.ustKol[i], 'kol');
+    dene(kapsulMesafe(p, P.dirsek[i], P.el[i], 0.055, _npo), n.M.altKol[i], 'kol');
+    dene(kapsulMesafe(p, P.kalca[i], P.diz[i], 0.085, _npo), n.M.uyluk[i], 'bacak');
+    dene(kapsulMesafe(p, P.diz[i], P.bilek[i], 0.07, _npo), n.M.baldir[i], 'bacak');
+  }
+  n._sonParca = parca; n._sonBolge = bolge;
+  return en;
+}
+function npcIt(n, yon, hiz, nokta) {
+  n.izEbeveyn = n._sonParca;
+  n.sonIsabetOldurdu = false;
+  if (!n.canli) { ragdollIt(n, nokta, yon, hiz); return; }   // yerdeki ragdoll: hasar yok, yalnız itme
+  const bolge = n._sonBolge;
+  const bc = bolge === 'bas' ? ayar.npcBasCarpani : NPC_BOLGE_CARPAN[bolge];
+  const hc = clamp(hiz / NPC_HIZ_REF, 0.25, 1.15);
+  const hasar = Math.max(1, Math.round(ayar.npcTabanHasar * hc * bc));
+  n.can = Math.max(0, n.can - hasar); n.hasarIsabet++;
+  n.sonHasar = { deger: hasar, bolge, hiz: +hiz.toFixed(2), hizCarpani: +hc.toFixed(3), zaman: +simZaman.toFixed(3) };
+  hasarYazisi(nokta, hasar, bolge === 'bas');
+  n.flas = 1;
+  n.tepki.t = 0; n.tepki.yon.set(yon.x, 0, yon.z); if (n.tepki.yon.lengthSq() > 1e-8) n.tepki.yon.normalize(); n.tepki.siddet = clamp(hiz / 20, 0.3, 1);
+  if (n.can <= 0) {
+    n.canli = false; n.sonIsabetOldurdu = true;
+    ragdollBaslat(n); ragdollIt(n, nokta, yon, hiz);
+  }
+}
+function npcSifirla() {
+  for (const n of npcler) {
+    n.poz.set(n.tanim.x, 0, n.tanim.z); n.yaw = yonYaw(_na.set(-n.poz.x, 0, -n.poz.z));   // oyuncunun başlangıç noktasına bakar
+    n.canMax = ayar.npcCan; n.can = n.canMax; n.canli = true; n.rd = null; n.sonHasar = null; n.hasarIsabet = 0;
+    n.tepki.t = 9; n.flas = 0; n.gMat.emissive.setRGB(0, 0, 0);
+    npcAyaktaPoz(n); mannequinYerlestir(n.M, n.P);
+  }
+}
+// simülasyon adımı (hedefFizigi içinden; hit-stop'ta donar)
+function npcAdim(dt) {
+  for (const n of npcler) {
+    if (n.canli) { n.tepki.t += dt; npcAyaktaPoz(n); }
+    else if (n.rd) { ragdollAdim(n, dt); ragdollPoz(n); }
+    n.flas = Math.max(0, n.flas - dt / 0.18);
+    n.gMat.emissive.setRGB(0.8 * n.flas, 0.05 * n.flas, 0.05 * n.flas);
+    mannequinYerlestir(n.M, n.P);   // nişan ışını ve isabet testi için meshler simülasyonla güncel
+  }
+}
+// render: can çubukları (kameraya dönük)
+function npcGorsel() {
+  for (const n of npcler) {
+    const c = n.cubuk; c.grup.visible = n.canli;
+    if (!n.canli) continue;
+    c.grup.position.copy(n.P.bas); c.grup.position.y += 0.32; c.grup.quaternion.copy(kamera.quaternion);
+    const o = clamp(n.can / n.canMax, 0, 1);
+    c.dolu.scale.x = Math.max(o, 0.001); c.dolu.position.x = -0.29 * (1 - o);
+    c.dolu.material.color.setRGB(o > 0.5 ? 2 * (1 - o) * 0.9 : 0.9, o > 0.5 ? 0.82 : 0.82 * o * 2, 0.2);
+  }
+}
+// uçan hasar sayıları
+const hasarYazilari = [];
+function hasarYazisi(p, deger, bas) {
+  const c = document.createElement('canvas'); c.width = 128; c.height = 64; const x = c.getContext('2d');
+  x.font = 'bold 44px Segoe UI, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.lineWidth = 6; x.strokeStyle = 'rgba(0,0,0,.85)'; x.strokeText(String(deger), 64, 34);
+  x.fillStyle = bas ? '#ffd23f' : '#ffffff'; x.fillText(String(deger), 64, 34);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthTest: false }));
+  s.scale.set(0.4, 0.2, 1); s.position.copy(p); s.position.y += 0.15; s.renderOrder = 20; sahne.add(s);
+  hasarYazilari.push({ s, omur: 0.9 });
+  if (hasarYazilari.length > 12) { const e = hasarYazilari.shift(); e.s.removeFromParent(); e.s.material.map.dispose(); e.s.material.dispose(); }
+}
+function hasarYazilariGuncelle(dt) {
+  for (let i = hasarYazilari.length - 1; i >= 0; i--) {
+    const h = hasarYazilari[i]; h.omur -= dt; h.s.position.y += 0.9 * dt; h.s.material.opacity = clamp(h.omur / 0.4, 0, 1);
+    if (h.omur <= 0) { h.s.removeFromParent(); h.s.material.map.dispose(); h.s.material.dispose(); hasarYazilari.splice(i, 1); }
+  }
+}
 
 // =====================================================================
 //  Simülasyon durumu
@@ -815,6 +1132,12 @@ function hareketAdim(dt) {
   if (kar.hiz.lengthSq() < 1e-6) kar.hiz.set(0, 0, 0);
   kar.poz.addScaledVector(kar.hiz, dt);
   kar.poz.y = 0.3; carpismaCoz(kar.poz, 0.3, null); kar.poz.y = 0;
+  // ayaktaki NPC'lerin içinden geçilmez (daire çarpışması)
+  for (const n of npcler) {
+    if (!n.canli) continue;
+    const dx = kar.poz.x - n.poz.x, dz = kar.poz.z - n.poz.z, d = Math.hypot(dx, dz), min = 0.3 + NPC_YARICAP;
+    if (d < min && d > 1e-6) { kar.poz.x = n.poz.x + dx / d * min; kar.poz.z = n.poz.z + dz / d * min; }
+  }
   if (vurus.faz === 'bekleme' && kar.hiz.lengthSq() > 0.09) kar.hedefYaw = yonYaw(kar.hiz);
   const oran = vurus.faz === 'bekleme' ? 10 : 30;
   let dYaw = aciFark(kar.yaw, kar.hedefYaw) * (1 - Math.exp(-oran * dt));
@@ -869,6 +1192,7 @@ function onizlemeKur(tmp) {
 function nesneAdi(o) {
   if (o === zemin) return 'zemin';
   if (o === kiris) return 'kiris';
+  if (o.userData && o.userData.npcAd) return o.userData.npcAd;
   for (const h of hedefler) { if (h.mesh === o) return h.ad; }
   if (kukla.grup.children.includes(o)) return 'kukla';
   return 'duvar';
@@ -1090,7 +1414,7 @@ function isabet(h, nokta, normal, hizV) {
   const hiz = hizV.length();
   if (hiz > 1e-4) _iy.copy(hizV).divideScalar(hiz); else _iy.copy(vurus.cerceve.d);
   h.it(_iy, hiz, nokta);                            // sopa ucu hızı yönünde itme (karakter hızı dahil)
-  temasSesi(h.tur, hiz);
+  temasSesi(h.tur, hiz, !!h.sonIsabetOldurdu);
   hitStopKalan = ayar.hitStop;                      // kısa hit-stop
   sarsinti = Math.max(sarsinti, 0.05);              // hafif kamera sarsıntısı
   kivilcimSac(nokta, normal, _iy);
@@ -1139,6 +1463,7 @@ function izBirak(h, nokta, normal) {
   if (izler.length > 80) izler.shift().removeFromParent();
 }
 function efektleriGuncelle(dt) {
+  hasarYazilariGuncelle(dt);
   for (const k of kivilcimlar) {
     if (k.omur <= 0) continue;
     k.omur -= dt;
@@ -1188,10 +1513,14 @@ const TEMAS_TINI = {
             ton: [{ f: 560, tip: 'sine', sure: 0.8, sev: 0.35, dus: 1 }, { f: 1546, tip: 'sine', sure: 0.55, sev: 0.2, dus: 1 }, { f: 3024, tip: 'sine', sure: 0.3, sev: 0.12, dus: 1 }] },
   kukla:  { filtre: 'lowpass', frek: 600, q: 0.7, gSure: 0.09, gSev: 0.8,      // boğuk
             ton: [{ f: 85, tip: 'sine', sure: 0.12, sev: 0.8, dus: 0.7 }] },
+  npc:    { filtre: 'lowpass', frek: 420, q: 1.1, gSure: 0.06, gSev: 0.9,      // etli, boğuk "güm" (kukladan daha alçak ve dolgun)
+            ton: [{ f: 62, tip: 'sine', sure: 0.2, sev: 1.0, dus: 0.55 }, { f: 118, tip: 'triangle', sure: 0.09, sev: 0.35, dus: 0.6 }] },
 };
-function temasSesi(tur, hiz) {
-  const siddet = clamp(hiz / 30, 0.15, 1), perde = 0.85 + 0.3 * siddet;   // şiddet ve perde temas hızına bağlı
-  ses.temasSayisi++; ses.sonTur = tur; ses.sonSiddet = +siddet.toFixed(3); ses.sonPerde = +perde.toFixed(3);
+// guclu: öldüren vuruş (biraz daha güçlü ve alçak)
+function temasSesi(tur, hiz, guclu = false) {
+  let siddet = clamp(hiz / 30, 0.15, 1), perde = 0.85 + 0.3 * siddet;   // şiddet ve perde temas hızına bağlı
+  if (guclu) { siddet = Math.min(1.4, siddet * 1.35); perde *= 0.85; }
+  ses.temasSayisi++; ses.sonTur = tur; ses.sonSiddet = +siddet.toFixed(3); ses.sonPerde = +perde.toFixed(3); ses.sonGuclu = guclu;
   const c = ses.ctx; if (!c || !ses.gurultu) return;
   const T = TEMAS_TINI[tur] || TEMAS_TINI.kutu, t0 = c.currentTime + 0.005;
   const src = c.createBufferSource(); src.buffer = ses.gurultu; src.playbackRate.value = perde;
@@ -1333,31 +1662,15 @@ function ucYerel() { return yerele(kar.yaw, _tmp.subVectors(sopaUc, kar.poz), _u
 //  Görsel güncelleme (render tarafı)
 // =====================================================================
 const _yv = new V3();
-function uzuvYerlestir(m, a, b) {
-  m.position.addVectors(a, b).multiplyScalar(0.5);
-  _yv.subVectors(b, a); const l = _yv.length(); if (l > 1e-6) m.quaternion.setFromUnitVectors(YUKARI, _yv.divideScalar(l));
-}
+// oyuncu iskeleti -> mannequinYerlestir girdisi
+const oyuncuP = { elYon: [null, null], ayakQ: [new THREE.Quaternion(), new THREE.Quaternion()] };
 function gorselGuncelle() {
-  M.pelvis.position.copy(g.pelvis); M.pelvis.quaternion.copy(g.pelvisQ);
-  uzuvYerlestir(M.karin, g.pelvis, g.gogus);
-  M.gogus.position.set(0, 0.03, 0).applyQuaternion(g.gogusQ).add(g.gogus); M.gogus.quaternion.copy(g.gogusQ);
-  uzuvYerlestir(M.boyun, g.boyun, g.bas);
-  M.boyunE.position.copy(g.boyun);
-  M.bas.position.copy(g.bas); M.bas.quaternion.copy(g.basQ);
-  for (let i = 0; i < 2; i++) {
-    uzuvYerlestir(M.klavikula[i], g.boyun, g.omuz[i]);
-    uzuvYerlestir(M.ustKol[i], g.omuz[i], g.dirsek[i]);
-    uzuvYerlestir(M.altKol[i], g.dirsek[i], g.el[i]);
-    M.omuzE[i].position.copy(g.omuz[i]); M.dirsekE[i].position.copy(g.dirsek[i]);
-    M.bilekE[i].position.copy(g.el[i]).addScaledVector(_tmp.subVectors(g.el[i], g.dirsek[i]).normalize(), -0.03);
-    M.el[i].position.copy(g.el[i]); M.el[i].quaternion.setFromUnitVectors(YUKARI, sopa.b);
-    uzuvYerlestir(M.uyluk[i], g.kalca[i], g.diz[i]);
-    uzuvYerlestir(M.baldir[i], g.diz[i], g.bilek[i]);
-    M.kalcaE[i].position.copy(g.kalca[i]); M.dizE[i].position.copy(g.diz[i]); M.ayakBilekE[i].position.copy(g.bilek[i]);
-    const a = ayaklar[i];
-    M.ayak[i].position.set(g.bilek[i].x - Math.sin(a.yaw) * 0.055, g.bilek[i].y - 0.045, g.bilek[i].z - Math.cos(a.yaw) * 0.055);
-    M.ayak[i].rotation.set(0, a.yaw, 0);
-  }
+  Object.assign(oyuncuP, { pelvis: g.pelvis, pelvisQ: g.pelvisQ, gogus: g.gogus, gogusQ: g.gogusQ, boyun: g.boyun, bas: g.bas, basQ: g.basQ,
+    omuz: g.omuz, dirsek: g.dirsek, el: g.el, kalca: g.kalca, diz: g.diz, bilek: g.bilek });
+  oyuncuP.elYon[0] = oyuncuP.elYon[1] = sopa.b;
+  for (let i = 0; i < 2; i++) oyuncuP.ayakQ[i].setFromAxisAngle(YUKARI, ayaklar[i].yaw);
+  mannequinYerlestir(M, oyuncuP);
+  npcGorsel();
   sopaMesh.position.copy(sopaKabza); sopaMesh.quaternion.setFromUnitVectors(YUKARI, sopa.b);
   for (const s of sarkaclar) {
     const arr = s.ip.geometry.attributes.position.array;
@@ -1587,6 +1900,13 @@ fK.add(ayar, 'kameraX', -1, 1.2, 0.01).name('Omuz ofseti X (m)');
 fK.add(ayar, 'kameraY', -0.5, 0.8, 0.01).name('Omuz ofseti Y (m)');
 fK.add(ayar, 'kameraUzaklik', 0.8, 5, 0.05).name('Uzaklık (m)');
 fK.add(ayar, 'fov', 40, 100, 1).name('Görüş açısı (°)').onChange(v => { kamera.fov = v; kamera.updateProjectionMatrix(); });
+const fNpc = gui.addFolder('NPC');
+fNpc.add(ayar, 'npcCan', 10, 500, 1).name('NPC canı (yeniden doğunca)');
+fNpc.add(ayar, 'npcTabanHasar', 1, 200, 1).name('Taban hasar');
+fNpc.add(ayar, 'npcBasCarpani', 1, 4, 0.05).name('Baş çarpanı');
+fNpc.add(ayar, 'npcItme', 0, 3, 0.05).name('Ragdoll itme gücü');
+fNpc.add({ f: () => npcSifirla() }, 'f').name("NPC'leri yeniden doğur");
+fNpc.close();
 const fG = gui.addFolder('Görünüm ve sıfırlama');
 fG.add(ayar, 'hataAyiklama').name('Hata ayıklama görselleri (H)').listen();
 fG.add({ f: hedefleriSifirla }, 'f').name('Hedefleri sıfırla (R)');
@@ -1727,11 +2047,25 @@ function durum() {
     karakterHizi: +kar.hiz.length().toFixed(3),
     ses: {
       temasSesiSayisi: ses.temasSayisi, gercekCalinan: ses.gercekCalinan, sonTur: ses.sonTur, sonSiddet: ses.sonSiddet, sonPerde: ses.sonPerde,
-      savurmaSesiSayisi: ses.savurmaSayisi, sopaUcuHizi: +ses.ucHizi.toFixed(2),
+      savurmaSesiSayisi: ses.savurmaSayisi, sonGuclu: !!ses.sonGuclu, sopaUcuHizi: +ses.ucHizi.toFixed(2),
       baglamDurumu: ses.ctx ? ses.ctx.state : 'yok', sessiz: ayar.sessiz, duzey: ayar.sesDuzeyi,
     },
     ayaklar: ayaklar.map((a, i) => ({ yer: v3(a.poz), ayakBilegi: v3(g.bilek[i]), adimda: !!a.adim })),
     hedefKonumlari: Object.fromEntries(hedefler.map(h => [h.ad, v3(h.tur === 'direk' ? h.mesh.position : h.tur === 'kukla' ? h.taban : h.poz)])),
+    npcler: npcler.map(n => {
+      let minY = null, maxHata = null;
+      if (n.rd) {
+        minY = Infinity; for (let i = 0; i < n.rd.x.length; i++) minY = Math.min(minY, n.rd.x[i].y - RD_YARICAP[i]);
+        maxHata = 0; for (const k of n.rd.kisit) if (!k.min) maxHata = Math.max(maxHata, Math.abs(n.rd.x[k.a].distanceTo(n.rd.x[k.b]) - k.L) / k.L);
+        minY = +minY.toFixed(4); maxHata = +(maxHata * 100).toFixed(3);
+      }
+      return { ad: n.ad, can: n.can, canMax: n.canMax, canli: n.canli, ragdoll: !!n.rd, uyuyor: !!(n.rd && n.rd.uyuyor),
+        uykuSuresi: n.rd && n.rd.uyuyor ? +(n.rd.uykuZamani - n.rd.baslangic).toFixed(3) : null,
+        poz: v3(n.poz), pelvis: v3(n.P.pelvis), bas: v3(n.P.bas), basY: +n.P.bas.y.toFixed(4), pelvisY: +n.P.pelvis.y.toFixed(4),
+        sonHasar: n.sonHasar, isabet: n.isabet, hasarIsabet: n.hasarIsabet,
+        ragdollEnDusukYuzeyY: minY, kemikBoyuMaxHataYuzde: maxHata, rdSonMaxYerMm: n.rd ? +((n.rd.sonMaxYer || 0) * 1000).toFixed(3) : null,
+        nanVar: !!(n.rd && n.rd.x.some(p => !Number.isFinite(p.x + p.y + p.z))) };
+    }),
   };
 }
 // kameradan bir dünya noktasına nişan alacak yaw/pitch'i bul (kamera konumu açıya bağlı olduğu için yinelemeli)
@@ -1772,6 +2106,7 @@ window.__vurus = {
   tusBas(kod, basili = true) { tuslar[kod] = !!basili; return !!tuslar[kod]; },
   egimAyarla(derece) { return egimAyarla(derece, true); },
   otoEgimAyarla(acik) { return otoEgimAyarla(acik); },
+  npcSifirla() { npcSifirla(); return durum().npcler; },
   sesBaslat,
   kayit() { return { anahtar: KAYIT_ANAHTARI, temizMod: TEMIZ_MOD, yuklenenAyarSayisi, gecis: kayitGecisi, simdiKaydet: () => kaydetSimdi() }; },
   varsayilanlaraDon,
@@ -1788,6 +2123,7 @@ window.__vurus = {
 // =====================================================================
 //  Ana döngü
 // =====================================================================
+npcSifirla();
 isinla(0, 0, 0);
 let onceki = performance.now(), birikim = 0;
 function dongu(simdi) {

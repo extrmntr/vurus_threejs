@@ -38,6 +38,20 @@ Ekranın alt-ortasında her zaman görünür ("Yay eğimi", derece; 0'da "yatay"
 lil-gui'deki "Yay eğimi" ile aynı değeri kullanır (tek kaynak). Planlanan yay çizimi hemen güncellenir;
 sürmekte olan vuruşun kilitli yayı değişmez (kurulmada kilit öncesiyse yeni eğimi takip eder), bir sonraki vuruş yeni eğimi kullanır.
 
+### NPC'ler, can ve ragdoll
+Sahnede oyuncuyla aynı mannequin'den (aynı kurucu, `mannequinKur`) 4 NPC var (kırmızımsı/mavimsi ton, sopasız, ayakta
+nefes alır). Nişan ışını NPC'lere çarpar; oyuncu ayaktaki NPC'lerin içinden geçemez (daire çarpışması).
+- **Can/hasar:** can 100. Hasar = taban hasar (38) × hız çarpanı (temas hızı / 24 m/s, 0.25–1.15) × bölge çarpanı
+  (baş 1.6, gövde/kol 1.0, bacak 0.6). Tam hızlı gövde vuruşu ~3, baş vuruşu ~2 vuruşta öldürür. Vuruş başına NPC başına
+  tek isabet. Başın üstünde kameraya dönük can çubuğu, isabette uçan hasar sayısı (başa sarı), kısa kırmızı parlama,
+  vuruş yönünde sendeleme. Ses türü "npc" (boğuk "güm"; öldüren vuruşta daha güçlü).
+- **Ragdoll:** can 0 olunca kendi basit ragdoll'umuz devreye girer: 18 eklem noktası (Verlet, SABIT_DT ile deterministik),
+  kemik mesafe kısıtları, gövdeyi katlanmaz yapan çapraz kısıtlar (dik tutmaz), baş/uzuv için en az uzaklık kısıtları,
+  diz/dirsek ters bükülmez, zemin + sürtünme, duvar/direk/kutulardan itilme, sönüm; durulunca uyur. Öldüren vuruşun itmesi
+  isabet noktasına yakın eklemlere daha çok, sopa hızı yönünde uygulanır. Yerdeki ragdoll'a vuruş onu iter (hasar yok).
+- **Panel "NPC":** NPC canı, taban hasar, baş çarpanı, ragdoll itme gücü, "NPC'leri yeniden doğur". R tuşu da NPC'leri
+  canlandırıp yerine koyar. Ayarlar kalıcı kayda dahil.
+
 ### Kalıcı ayarlar
 Paneldeki tüm ayarlar, HUD'daki yay eğimi, sessiz durumu ve hata ayıklama görselleri tarayıcının `localStorage`'ına
 (`vurus_ayarlar_v2`) her değişiklikten kısa süre sonra kaydedilir ve sayfa açılışında geri yüklenir. Eski `vurus_ayarlar_v1`
@@ -144,6 +158,8 @@ Not: Sopanın ucu göğüs pivotundan ~1.17 m uzağa erişir. Direk başlangıç
   `nisanNoktaya` artık `kalanAciDerece` de döndürür.
 - Ek: `cizimler()` (hata ayıklama yaylarının uç noktaları, hedef ve kilitli hedef işaretleri), `kayit()`
   (kayıt anahtarı, temiz mod, yüklenen ayar sayısı), `varsayilanlaraDon()`
+- Ek: `npcSifirla()`; `durum().npcler` (`ad, can, canMax, canli, ragdoll, uyuyor, poz, pelvis, bas, basY, pelvisY, sonHasar,
+  isabet, hasarIsabet, ragdollEnDusukYuzeyY, kemikBoyuMaxHataYuzde, nanVar` …); `ses.sonGuclu`
 - Ek: `otoEgimAyarla(acik)`; `durum()` içinde `otoEgim {acik, min, max, tersSag, hesaplanan}`,
   `etkinEgim {forehand, backhand, aktifVurus}`, `basMerkezi`, `gogusMerkezi`, `pelvisMerkezi`
 - Ek: `tusBas(kod, basili)` (ör. `tusBas('KeyW', true)`, `tusBas('ShiftLeft', true)`), `egimAyarla(derece)`, `sesBaslat()`
