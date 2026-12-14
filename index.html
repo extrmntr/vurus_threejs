@@ -23,6 +23,9 @@
   #egimHud input { width: 160px; accent-color: #ffd479; cursor: pointer; }
   #egimHud #egimDeger { min-width: 74px; font-family: Consolas, monospace; }
   @media (max-width: 1150px) { #egimHud { bottom: 112px; } }
+  #egimHud #egimOto { display: none; font-weight: 700; font-size: 11px; padding: 1px 5px; border-radius: 3px; background: #ffd479; color: #15181d; }
+  #egimHud.oto #egimOto { display: inline; }
+  #egimHud.oto input { opacity: .45; cursor: not-allowed; }
   #egimHud.vurgu { background: rgba(255, 196, 70, .92); color: #15181d; transform: translateX(-50%) scale(1.08); }
 </style>
 <script type="importmap">
@@ -44,7 +47,8 @@
   <b>M</b>: sesi kapat/aç<br>
   <b>Sol tık</b>: forehand (sağdan sola)<br>
   <b>Sağ tık</b>: backhand (soldan sağa)<br>
-  <b>Q / E</b>: klavyeden forehand / backhand<br>
+  <b>Z / X</b>: klavyeden forehand / backhand<br>
+  <b>E</b>: otomatik yay eğimi aç/kapa (nişan yüksekliğine göre)<br>
   <b>H</b>: hata ayıklama görselleri &middot; <b>R</b>: hedefleri sıfırla<br>
   Kilit alınamazsa: sürükleyerek bak, tıklayarak vur
 </div>
@@ -54,6 +58,7 @@
   <span>Yay eğimi</span>
   <input type="range" id="egimKaydirac" min="-45" max="60" step="1" value="18">
   <span id="egimDeger">18°</span>
+  <span id="egimOto">OTO</span>
 </div>
 
 <script type="module">
@@ -74,6 +79,7 @@ const KOSU_HIZI = 6.0;               // m/s (Shift)
 const EGIM_MIN = -45, EGIM_MAX = 60, EGIM_ADIM = 2;
 // Kamera aşağı bakış sınırı: -60° ile ayağın dibindeki (0.6 m) alçak kutulara nişan alınamıyordu.
 const PITCH_MIN = -75 * DEG;
+const PITCH_MAX = 70 * DEG;    // kamera yukarı bakış sınırı
 // Vuruşta gövde, pivot->hedef yönünün yatay bileşenine döner (kamera yaw'ına değil): kamera sağ omuz ofseti
 // yüzünden oluşan paralaks yayı gövdeye göre sağa kaydırıyordu. Pivot dönme ekseninin üstünde olduğundan
 // (alçalmadaki öne kayma da bu yön boyunca olduğundan) geri besleme yoktur.
@@ -114,6 +120,7 @@ const ayar = {
   kameraX: 0.55, kameraY: 0.12, kameraUzaklik: 2.4, fov: 70,
   hataAyiklama: true,
   vurustaHareket: true,
+  otoEgim: false, otoEgimMin: -30, otoEgimMax: 45, otoEgimTersSag: false,   // otomatik yay eğimi (E)
   alcalma: 1.0,   // alçak hedefe alçalma üst sınırı (0 = kapalı)
   kalcaInisi: 0.11,   // tam alçalmada kalça inişi (m): hafif diz kırma
   ayniTipEkKurulma: 0.12,   // aynı tip art arda vuruşta kurulmaya eklenen süre (s)
@@ -626,7 +633,19 @@ function alcalmaHesapla(T) {
 //  Forehand: θ +başlangıç -> -bitiş (sağ-alt -> sol-üst), backhand: -başlangıç -> +bitiş (sol-üst -> sağ-alt).
 // =====================================================================
 const _sagYedek = new V3();
-function cerceveKur(c, pivot, T, alc = 0) {
+// ---- Otomatik yay eğimi ----
+// Açıkken eğim, kamera nişan pitch'inin doğrusal fonksiyonudur: PITCH_MIN -> otoEgimMin, PITCH_MAX -> otoEgimMax
+// (min > max da çalışır: ters eğim). "Sağ tıkta ters çevir" açıksa backhand'e eksi işaretlisi uygulanır.
+function otoEgimHesapla() {
+  const t = clamp((kamPitch - PITCH_MIN) / (PITCH_MAX - PITCH_MIN), 0, 1);
+  return ayar.otoEgimMin + (ayar.otoEgimMax - ayar.otoEgimMin) * t;
+}
+function etkinEgim(sigma) {
+  if (!ayar.otoEgim) return ayar.egim;
+  const e = otoEgimHesapla();
+  return (sigma === -1 && ayar.otoEgimTersSag) ? -e : e;
+}
+function cerceveKur(c, pivot, T, alc = 0, egimDeg = ayar.egim) {
   c.pivot.copy(pivot); c.T.copy(T); c.erisim = erisimA(alc);
   c.n = c.n || new V3();
   c.d.subVectors(T, pivot); if (c.d.lengthSq() < 1e-8) yerelden(kar.yaw, 0, 0, -1, c.d); c.d.normalize();
@@ -634,7 +653,8 @@ function cerceveKur(c, pivot, T, alc = 0) {
   if (c.r.lengthSq() < 1e-4) c.r.copy(yerelden(kar.yaw, 1, 0, 0, _sagYedek));
   c.r.normalize();
   c.u.crossVectors(c.r, c.d).normalize();
-  const e = ayar.egim * DEG;
+  c.egim = egimDeg;
+  const e = egimDeg * DEG;
   c.s.copy(c.r).multiplyScalar(Math.cos(e)).addScaledVector(c.u, -Math.sin(e));
   c.n.crossVectors(c.d, c.s).normalize();
 }
@@ -736,7 +756,7 @@ function vurusAdim(dt) {
   // faz geçişleri
   for (;;) {
     if (v.faz === 'kurulma' && v.t >= v.kurulmaSure) {
-      if (!v.kilitli) { kar.hedefYaw = hedefYawHesapla(nisanNoktasi); v.alcHedef = alcalmaHesapla(nisanNoktasi); cerceveKur(v.cerceve, pivotAlA(v.alcHedef, _pv), nisanNoktasi, v.alcHedef); v.kilitli = true; }
+      if (!v.kilitli) { kar.hedefYaw = hedefYawHesapla(nisanNoktasi); v.alcHedef = alcalmaHesapla(nisanNoktasi); cerceveKur(v.cerceve, pivotAlA(v.alcHedef, _pv), nisanNoktasi, v.alcHedef, etkinEgim(v.sigma)); v.kilitli = true; }
       v.faz = 'vurus'; v.t -= v.kurulmaSure; continue;
     }
     if (v.faz === 'vurus' && v.t >= ayar.vurus) { v.faz = 'devam'; v.t -= ayar.vurus; continue; }
@@ -752,7 +772,7 @@ function vurusAdim(dt) {
   if (v.faz === 'kurulma' && !v.kilitli) {
     kar.hedefYaw = hedefYawHesapla(nisanNoktasi);   // gövde kurulma boyunca hedefi takip eder, kilitte sabitlenir
     v.alcHedef = alcalmaHesapla(nisanNoktasi);
-    cerceveKur(v.cerceve, pivotAlA(v.alcHedef, _pv), nisanNoktasi, v.alcHedef);
+    cerceveKur(v.cerceve, pivotAlA(v.alcHedef, _pv), nisanNoktasi, v.alcHedef, etkinEgim(v.sigma));   // oto eğim nişanla birlikte takip
     if (v.t >= ayar.nisanKilit * v.kurulmaSure) v.kilitli = true;
   }
   if (v.faz === 'kurulma') kar.alcalma = v.alcBas + (v.alcHedef - v.alcBas) * yumusak(v.t / v.kurulmaSure);
@@ -835,10 +855,17 @@ function nisanHesapla() {
   // önizleme her zaman (vuruş sürerken de) o anki nişanı izler: "şimdi vursam" yayı.
   // Gerçek vuruş yine vurus.cerceve (kilitli) ile oynar; bu çerçeve yalnız hata ayıklama çizimi içindir.
   onizlemeAlcalma = alcalmaHesapla(nisanNoktasi);
-  cerceveKur(onizlemeCerceve, pivotAlA(onizlemeAlcalma, _m2), nisanNoktasi, onizlemeAlcalma);
+  onizlemeKur(_m2);
+  if (ayar.otoEgim) hudGuncelle();   // otomatik eğim nişanla değişir: HUD canlı
 }
 let nisanNesnesi = 'yok';   // tanı: nişan ışınının çarptığı nesne
 let onizlemeAlcalma = 0;
+const onizlemeCerceveB = yeniCerceve();   // backhand önizlemesi (oto eğimde ters çevirme açıksa eğimi farklı)
+function onizlemeKur(tmp) {
+  pivotAlA(onizlemeAlcalma, tmp);
+  cerceveKur(onizlemeCerceve, tmp, nisanNoktasi, onizlemeAlcalma, etkinEgim(1));
+  cerceveKur(onizlemeCerceveB, tmp, nisanNoktasi, onizlemeAlcalma, etkinEgim(-1));
+}
 function nesneAdi(o) {
   if (o === zemin) return 'zemin';
   if (o === kiris) return 'kiris';
@@ -1250,14 +1277,15 @@ function hataGorselleriGuncelle() {
   const aktif = vurus.faz !== 'bekleme';
   // Tüm planlama çizimleri (yay, düzlem, nişan çizgisi, hedef noktası) vuruş sürerken de canlı nişanı izler;
   // gerçekten kilitlenen hedef ayrı, küçük yeşil işaretle gösterilir.
-  const c = onizlemeCerceve;
+  // vuruş tipine göre eğim (oto eğimde sağ tık ters çevrilebilir): düzlem etkin tipin çerçevesinden
+  const c = (aktif && vurus.sigma === -1) ? onizlemeCerceveB : onizlemeCerceve;
   hedefIsareti.position.copy(nisanNoktasi);
   kilitliIsareti.visible = aktif && vurus.kilitli;
   if (kilitliIsareti.visible) kilitliIsareti.position.copy(vurus.cerceve.T);
   if (aktif) {
     yayCizgiF.visible = vurus.sigma === 1; yayCizgiB.visible = vurus.sigma === -1;
     yayCiz(vurus.sigma === 1 ? yayCizgiF : yayCizgiB, c, vurus.sigma);
-  } else { yayCizgiF.visible = yayCizgiB.visible = true; yayCiz(yayCizgiF, c, 1); yayCiz(yayCizgiB, c, -1); }
+  } else { yayCizgiF.visible = yayCizgiB.visible = true; yayCiz(yayCizgiF, onizlemeCerceve, 1); yayCiz(yayCizgiB, onizlemeCerceveB, -1); }
   cizgiAyarla(nisanCizgi, c.pivot, c.T);
   temasIsareti.position.copy(c.pivot).addScaledVector(c.d, (c.erisim ?? ayar.erisim) + SOPA.boy - SOPA.merkez);
   // vuruş düzlemi: d ve s eksenlerini içerir
@@ -1394,7 +1422,7 @@ function kilitIste() {
 }
 function bak(dx, dy) {
   kamYaw -= dx * 0.0022;
-  kamPitch = clamp(kamPitch - dy * 0.0022, PITCH_MIN, 70 * DEG);
+  kamPitch = clamp(kamPitch - dy * 0.0022, PITCH_MIN, PITCH_MAX);
 }
 window.addEventListener('contextmenu', e => e.preventDefault());
 tuval.addEventListener('mousedown', e => {
@@ -1449,8 +1477,9 @@ window.addEventListener('keydown', e => {
   if (e.repeat) return;
   if (e.code === 'KeyM') { ayar.sessiz = !ayar.sessiz; sesDuzeyiUygula(); kaydetPlanla(); }
   if (e.code === 'KeyH') { ayar.hataAyiklama = !ayar.hataAyiklama; kaydetPlanla(); }
-  if (e.code === 'KeyQ') tusBasildi('forehand');
-  if (e.code === 'KeyE') tusBasildi('backhand');
+  if (e.code === 'KeyZ') tusBasildi('forehand');   // klavye vuruş yedeği
+  if (e.code === 'KeyX') tusBasildi('backhand');
+  if (e.code === 'KeyE') otoEgimAyarla(!ayar.otoEgim);   // otomatik yay eğimi aç/kapa
   if (e.code === 'KeyR') hedefleriSifirla();
 });
 window.addEventListener('keyup', e => { tuslar[e.code] = false; });
@@ -1461,12 +1490,22 @@ const egimHud = document.getElementById('egimHud');
 const egimKaydirac = document.getElementById('egimKaydirac');
 const egimDegerEl = document.getElementById('egimDeger');
 let egimVurguZaman = null;
+function egimVurgula() { egimHud.classList.add('vurgu'); clearTimeout(egimVurguZaman); egimVurguZaman = setTimeout(() => egimHud.classList.remove('vurgu'), 450); }
+// Otomatik eğim açıkken elle eğim (tekerlek, 1-2, oklar, HUD, panel) değiştirilemez; elle değer saklı kalır.
+function otoEgimAyarla(acik) {
+  ayar.otoEgim = !!acik;
+  egimDegisti();
+  kaydetPlanla();
+  egimVurgula();
+  return ayar.otoEgim;
+}
 function egimAyarla(deger, vurgula = false) {
+  if (ayar.otoEgim) { hudGuncelle(); return ayar.egim; }
   const yeni = clamp(Math.round(deger), EGIM_MIN, EGIM_MAX);
   ayar.egim = yeni;
   egimDegisti();
   kaydetPlanla();
-  if (vurgula) { egimHud.classList.add('vurgu'); clearTimeout(egimVurguZaman); egimVurguZaman = setTimeout(() => egimHud.classList.remove('vurgu'), 450); }
+  if (vurgula) egimVurgula();
   return yeni;
 }
 // Planlanan yay anında güncellenir; kilitli vuruş yayı değişmez (s kilitte donmuştur),
@@ -1474,15 +1513,22 @@ function egimAyarla(deger, vurgula = false) {
 let egimKontrol = null;   // lil-gui denetleyicisi (panel oluşturulunca atanır)
 function egimDegisti() {
   hudGuncelle();
-  if (egimKontrol) egimKontrol.updateDisplay();
+  if (egimKontrol) { egimKontrol.updateDisplay(); egimKontrol.enable(!ayar.otoEgim); }
   onizlemeAlcalma = alcalmaHesapla(nisanNoktasi);
-  cerceveKur(onizlemeCerceve, pivotAlA(onizlemeAlcalma, _m4v), nisanNoktasi, onizlemeAlcalma);
-  if (vurus.faz === 'kurulma' && !vurus.kilitli) cerceveKur(vurus.cerceve, pivotAl(_m4v), nisanNoktasi);
+  onizlemeKur(_m4v);
+  if (vurus.faz === 'kurulma' && !vurus.kilitli) cerceveKur(vurus.cerceve, pivotAlA(vurus.alcHedef, _m4v), nisanNoktasi, vurus.alcHedef, etkinEgim(vurus.sigma));
 }
 const _m4v = new V3();
 function hudGuncelle() {
-  if (+egimKaydirac.value !== ayar.egim) egimKaydirac.value = ayar.egim;
-  egimDegerEl.textContent = ayar.egim === 0 ? '0° (yatay)' : `${ayar.egim > 0 ? '+' : ''}${ayar.egim}°`;
+  const oto = !!ayar.otoEgim;
+  egimHud.classList.toggle('oto', oto);
+  egimKaydirac.disabled = oto;
+  // otomatikken: forehand için hesaplanan (canlı) eğim; elle: ayar.egim
+  const deger = oto ? Math.round(otoEgimHesapla() * 10) / 10 : ayar.egim;
+  const kv = Math.round(deger);
+  if (+egimKaydirac.value !== kv) egimKaydirac.value = kv;
+  const yazi = deger === 0 ? '0° (yatay)' : `${deger > 0 ? '+' : ''}${oto ? deger.toFixed(1) : deger}°`;
+  if (egimDegerEl.textContent !== yazi) egimDegerEl.textContent = yazi;
 }
 egimKaydirac.addEventListener('input', () => egimAyarla(+egimKaydirac.value));
 // fare tekerleği: pointer lock varken de yokken de; sayfa kaymaz (lil-gui paneli kendi kaydırmasını korur)
@@ -1516,6 +1562,11 @@ fY.add(ayar, 'elOrani', 0, 1, 0.01).name('El yayı oranı');
 fY.add(ayar, 'alcalma', 0, 1, 0.01).name('Alçak hedefe alçalma (0 = kapalı)');
 fY.add(ayar, 'kalcaInisi', 0, 0.35, 0.01).name('Alçalmada kalça inişi (m)');
 fY.add(ayar, 'dirsekKalkma', 0, 1.5, 0.05).name('Öndeki dirsek kalkması (0 = eski)');
+const fOto = gui.addFolder('Otomatik eğim');
+fOto.add(ayar, 'otoEgim').name('Otomatik eğim (E)').listen().onChange(v => otoEgimAyarla(v));
+fOto.add(ayar, 'otoEgimMin', EGIM_MIN, EGIM_MAX, 1).name('Oto eğim min (°) — en aşağı nişan').onChange(() => egimDegisti());
+fOto.add(ayar, 'otoEgimMax', EGIM_MIN, EGIM_MAX, 1).name('Oto eğim max (°) — en yukarı nişan').onChange(() => egimDegisti());
+fOto.add(ayar, 'otoEgimTersSag').name('Sağ tıkta oto eğimi ters çevir').onChange(() => egimDegisti());
 const fN = gui.addFolder('Nişan ve girdi');
 fN.add(ayar, 'nisanKilit', 0, 1, 0.01).name('Nişan kilit anı (kurulma oranı)');
 fN.add(ayar, 'tusHafiza', 0, 0.6, 0.01).name('Tuş hafızası (s)');
@@ -1653,10 +1704,13 @@ function durum() {
     elHatasi: { sol: +g.elHata[0].toFixed(5), sag: +g.elHata[1].toFixed(5) },
     erisimOlcegi: +g.erisimOlcegi.toFixed(4),
     alcalma: +kar.alcalma.toFixed(4), alcalmaHedef: +vurus.alcHedef.toFixed(4), onizlemeAlcalma: +onizlemeAlcalma.toFixed(4),
-    pelvisY: +g.pelvis.y.toFixed(4),
+    pelvisY: +g.pelvis.y.toFixed(4), basMerkezi: v3(g.bas), gogusMerkezi: v3(g.gogus), pelvisMerkezi: v3(g.pelvis),
     dirsek: { sol: v3(g.dirsek[0]), sag: v3(g.dirsek[1]), solOmuz: v3(g.omuz[0]), sagOmuz: v3(g.omuz[1]), kalk: g.kalk.map(x => +x.toFixed(3)), elKaldirma: +(g.elKaldirma || 0).toFixed(4) },
     kurulmaSure: vurus.kurulmaSure ?? null, ayniTipKombo: !!vurus.ayniTipKombo,
     egim: ayar.egim,
+    otoEgim: { acik: !!ayar.otoEgim, min: ayar.otoEgimMin, max: ayar.otoEgimMax, tersSag: !!ayar.otoEgimTersSag, hesaplanan: +otoEgimHesapla().toFixed(3) },
+    etkinEgim: { forehand: +etkinEgim(1).toFixed(3), backhand: +etkinEgim(-1).toFixed(3),
+                 aktifVurus: vurus.faz !== 'bekleme' && vurus.cerceve.egim !== undefined ? +vurus.cerceve.egim.toFixed(3) : null },
     hud: { kaydirac: +egimKaydirac.value, yazi: egimDegerEl.textContent, vurgulu: egimHud.classList.contains('vurgu') },
     vurustaHareket: ayar.vurustaHareket,
     karakterHizi: +kar.hiz.length().toFixed(3),
@@ -1677,7 +1731,7 @@ function nisanNoktaya(x, y, z) {
     kameraTaban();
     const d = _tmp.subVectors(p, kamTabanPoz);
     kamYaw += aciFark(kamYaw, yonYaw(d)) * 0.5;
-    kamPitch = clamp(kamPitch + (yonPitch(d) - kamPitch) * 0.5, PITCH_MIN, 70 * DEG);
+    kamPitch = clamp(kamPitch + (yonPitch(d) - kamPitch) * 0.5, PITCH_MIN, PITCH_MAX);
   }
   kameraTaban(); sahne.updateMatrixWorld(); nisanHesapla();
   const kalan = Math.acos(clamp(_tmp.subVectors(p, kamTabanPoz).normalize().dot(kamIleri), -1, 1)) / DEG;
@@ -1686,7 +1740,7 @@ function nisanNoktaya(x, y, z) {
 window.__vurus = {
   saldir(tip = 'forehand') { if (tip !== 'forehand' && tip !== 'backhand') throw new Error("tip 'forehand' ya da 'backhand' olmalı"); tusBasildi(tip); return durum(); },
   nisanAyarla(yawDerece, pitchDerece) {
-    kamYaw = yawDerece * DEG; kamPitch = clamp(pitchDerece * DEG, PITCH_MIN, 70 * DEG);
+    kamYaw = yawDerece * DEG; kamPitch = clamp(pitchDerece * DEG, PITCH_MIN, PITCH_MAX);
     kameraTaban(); sahne.updateMatrixWorld(); nisanHesapla(); return durum().nisan;
   },
   nisanNoktaya,
@@ -1706,6 +1760,7 @@ window.__vurus = {
   // test yardımcıları: tuş durumu (ör. 'KeyW', 'ShiftLeft') ve eğim
   tusBas(kod, basili = true) { tuslar[kod] = !!basili; return !!tuslar[kod]; },
   egimAyarla(derece) { return egimAyarla(derece, true); },
+  otoEgimAyarla(acik) { return otoEgimAyarla(acik); },
   sesBaslat,
   kayit() { return { anahtar: KAYIT_ANAHTARI, temizMod: TEMIZ_MOD, yuklenenAyarSayisi, simdiKaydet: () => kaydetSimdi() }; },
   varsayilanlaraDon,

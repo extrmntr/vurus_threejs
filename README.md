@@ -15,12 +15,22 @@ Amaç: "nişangah nereyi gösteriyorsa sopa oraya vurur" hissini göstermek.
 | Fare | Bakış (nişangah ekranın ortasında) |
 | WASD | Kameraya göre yürü; vururken de yürünebilir ("Vuruşta hareket" açıksa) |
 | Shift | Koş (~6 m/s, yürüme 2 m/s); koşarken de vurulabilir |
-| Sol tık / Q | Forehand (sağdan sola) |
-| Sağ tık / E | Backhand (soldan sağa) |
+| Sol tık / Z | Forehand (sağdan sola) |
+| Sağ tık / X | Backhand (soldan sağa) |
+| E | Otomatik yay eğimi aç/kapa (eğim nişan yüksekliğine göre) |
 | Fare tekerleği / 1-2 / ↑↓ | Yay eğimi ±2° (alt-ortadaki HUD kaydıracı; kilit yokken fareyle de sürüklenir) |
 | M | Sesi kapat/aç |
 | H | Hata ayıklama görselleri aç/kapa |
 | R | Hedefleri sıfırla |
+
+### Otomatik yay eğimi (E)
+Açıkken yay eğimi, kameranın nişan pitch'inin doğrusal fonksiyonudur: en aşağı nişan (kamera sınırı −75°) →
+"Oto eğim min", en yukarı nişan (+70°) → "Oto eğim max", arası doğrusal (varsayılan −30° / +45°; min > max da
+çalışır). Sağ tık varsayılan olarak aynı eğim değerini kullanır; "Sağ tıkta oto eğimi ters çevir" açıksa backhand'e
+eksi işaretlisi uygulanır (bu durumda yukarı nişanda iki vuruş da yükselerek savurur). Otomatik eğim kurulmada nişanla
+birlikte değişir, vuruş fazı başında kilitlenir. Açıkken tekerlek / 1-2 / oklar / HUD / panel eğimi değiştirmez
+(elle değer saklı kalır, kapatınca geri gelir); HUD hesaplanan (forehand) eğimi canlı ve "OTO" etiketiyle gösterir.
+Panel: "Otomatik eğim" klasörü. Ayarlar kalıcıdır; "Varsayılanlara dön" otomatiği kapatır.
 
 ### Yay eğimi HUD'u
 Ekranın alt-ortasında her zaman görünür ("Yay eğimi", derece; 0'da "yatay"). Tekerlekle değişince kısa süre vurgulanır.
@@ -132,6 +142,8 @@ Not: Sopanın ucu göğüs pivotundan ~1.17 m uzağa erişir. Direk başlangıç
   `nisanNoktaya` artık `kalanAciDerece` de döndürür.
 - Ek: `cizimler()` (hata ayıklama yaylarının uç noktaları, hedef ve kilitli hedef işaretleri), `kayit()`
   (kayıt anahtarı, temiz mod, yüklenen ayar sayısı), `varsayilanlaraDon()`
+- Ek: `otoEgimAyarla(acik)`; `durum()` içinde `otoEgim {acik, min, max, tersSag, hesaplanan}`,
+  `etkinEgim {forehand, backhand, aktifVurus}`, `basMerkezi`, `gogusMerkezi`, `pelvisMerkezi`
 - Ek: `tusBas(kod, basili)` (ör. `tusBas('KeyW', true)`, `tusBas('ShiftLeft', true)`), `egimAyarla(derece)`, `sesBaslat()`
 - `durum()` ek alanları: `egim`, `hud`, `vurustaHareket`, `karakterHizi`, `ses` (`temasSesiSayisi`, `gercekCalinan`,
   `sonTur`, `sonSiddet`, `sonPerde`, `savurmaSesiSayisi`, `baglamDurumu`). `temasSesiSayisi` ses mantığının tetiklenme sayısıdır;
