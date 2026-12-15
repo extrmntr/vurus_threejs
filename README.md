@@ -52,6 +52,39 @@ nefes alır). Nişan ışını NPC'lere çarpar; oyuncu ayaktaki NPC'lerin için
 - **Panel "NPC":** NPC canı, taban hasar, baş çarpanı, ragdoll itme gücü, "NPC'leri yeniden doğur". R tuşu da NPC'leri
   canlandırıp yerine koyar. Ayarlar kalıcı kayda dahil.
 
+### Çevrim içi (2 oyuncu)
+**Nasıl:** sağ alttaki "Çevrim içi" kutusunda biri **Oda kur**'a basar ve 6 karakterlik kodu (ya da "Bağlantıyı kopyala"
+ile `?oda=KOD` adresini) arkadaşına gönderir; arkadaş kodu yazıp **Katıl**'a basar ya da bağlantıyı açar. Sunucu yok:
+bağlantı WebRTC veri kanalı (PeerJS 1.5.4, CDN), eşleşme PeerJS'in herkese açık bulut aracısıyla yapılır. Ad ya da
+kişisel veri gönderilmez. Bağlı değilken oyun tamamen tek oyunculu ve eskisiyle aynıdır.
+
+**Tasarım özeti**
+- *Taşıma soyut:* `PeerTasima` (WebRTC) ve `YerelTasima` (`?ag=yerel`: aynı tarayıcıdaki sekmeler/iframe'ler arası
+  `BroadcastChannel`; otomatik testler bununla). Mesajlar JSON; 16 KB'den büyük, bozuk, türü/aralığı yanlış paket yok sayılır;
+  karşıdan gelen metin hiçbir zaman HTML olarak basılmaz.
+- *Sahiplik:* her oyuncu kendi karakterinin sahibi. Durum paketi 25 Hz (konum, gövde yaw'ı, hız, nişan yönü/noktası,
+  etkin eğim, can). Uzak karakter 100 ms geriden ara değerle oynatılır (paket gecikirse en çok 0.25 s tahmin, yumuşak düzeltme).
+- *Vuruş:* "başladı" ve "çerçeve kilitlendi" olayları gider (tip, kurulma süresi; kilitli hedef yönü/noktası, düzlem, eğim,
+  erişim, alçalma). Uzak karakter yerel oyuncuyla **aynı kodla** (karakter örneği, `karakterBagla`) aynı parametrelerle
+  savrulur; kurulma kilit olayını bekler.
+- *İsabet:* vuran taraf karar verir (NPC kapsül testiyle aynı), hasarı hesaplayıp gönderir; vurulan uygular ve canını
+  yayınlar. Vuruş başına tek hasar. Bölge çarpanları NPC'dekiyle aynı. Can 100; bitince her istemci aynı itmeyle kendi
+  yerelinde ragdoll simüle eder; ölen oyuncunun kamerası ragdoll'u izler, 3 s sonra başlangıç noktasında doğar
+  (oda sahibi (0, 0), katılan (−1.2, 3.0)). Skor (öldürme sayısı) kutuda.
+- *NPC'ler:* oda sahibi sahiptir. Katılanın NPC isabeti sahibe gider; sahip hasarı uygular ve can/ölümü (itme
+  parametreleriyle) yayınlar. R / "yeniden doğur" sahipten yayılır (katılanın R'si NPC'leri sıfırlamaz).
+- *Ayarlar:* oynanışı etkileyen ayarlar (süreler, yay, nişan kilidi, tuş hafızası, kombo, hareket, alçalma, zaman ölçeği,
+  NPC hasar/can/itme) bağlantı süresince oda sahibininkidir; katılanın kendi değerleri ve kaydı korunur, kopunca geri gelir.
+  Kamera, ses, eğim/oto eğim, hata ayıklama kişiseldir.
+- *Sekme gizliyken:* rAF durur; bir zamanlayıcı mesajları işler ve durum yayınlar; ping/zaman aşımı (6 s) zamanlayıcıyla.
+- *Bant genişliği:* ~25 paket/s, ~3 KB/s (her yöne).
+
+**Kapsam dışı (ilk sürüm):** kutular, asılı hedefler, kukla ve izler eşitlenmez (herkes kendi yerelinde görür); ragdoll
+pozları birebir aynı olmayabilir; hile koruması yok; 2'den fazla oyuncu yok.
+
+**Test:** iki iframe/sekme `?temiz=1&ag=yerel`; `__vurus.agOdaKur()`, `agKatil(kod)`, `agKes()`, `agYenidenBaglan()`,
+`durum().ag`.
+
 ### Kalıcı ayarlar
 Paneldeki tüm ayarlar, HUD'daki yay eğimi, sessiz durumu ve hata ayıklama görselleri tarayıcının `localStorage`'ına
 (`vurus_ayarlar_v2`) her değişiklikten kısa süre sonra kaydedilir ve sayfa açılışında geri yüklenir. Eski `vurus_ayarlar_v1`
@@ -158,6 +191,8 @@ Not: Sopanın ucu göğüs pivotundan ~1.17 m uzağa erişir. Direk başlangıç
   `nisanNoktaya` artık `kalanAciDerece` de döndürür.
 - Ek: `cizimler()` (hata ayıklama yaylarının uç noktaları, hedef ve kilitli hedef işaretleri), `kayit()`
   (kayıt anahtarı, temiz mod, yüklenen ayar sayısı), `varsayilanlaraDon()`
+- Çevrim içi: `agOdaKur()`, `agKatil(kod)`, `agKes()`, `agYenidenBaglan()`; `durum().ag` (`durum, rol, odaKodu, mod, gecikmeMs,
+  gonderilen, alinan, gonderilenBayt, alinanBayt, bozuk, skor, oyuncuCan, oyuncuCanli, ayarGecici, uzak {poz, yaw, can, canli, faz, …}`)
 - Ek: `npcSifirla()`; `durum().npcler` (`ad, can, canMax, canli, ragdoll, uyuyor, poz, pelvis, bas, basY, pelvisY, sonHasar,
   isabet, hasarIsabet, ragdollEnDusukYuzeyY, kemikBoyuMaxHataYuzde, nanVar` …); `ses.sonGuclu`
 - Ek: `otoEgimAyarla(acik)`; `durum()` içinde `otoEgim {acik, min, max, tersSag, hesaplanan}`,
