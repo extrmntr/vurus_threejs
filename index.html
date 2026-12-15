@@ -2141,6 +2141,8 @@ function durum() {
       durum: ag.durum, rol: ag.rol, odaKodu: ag.kod, mod: AG_MOD, gecikmeMs: ag.gecikmeMs, hata: ag.hata,
       gonderilen: ag.gonderilen, alinan: ag.alinan, gonderilenBayt: ag.gonderilenBayt, alinanBayt: ag.alinanBayt, bozuk: ag.bozuk,
       skor: { ...ag.skor }, oyuncuCan: oyuncu.can, oyuncuCanli: oyuncu.canli, ayarGecici: !!ag.ayarYedek,
+      oyuncuRdPelvis: oyuncu.rdNesne.rd ? v3(oyuncu.rdNesne.P.pelvis) : null,
+      uzakRdPelvis: uzak.rdNesne.rd ? v3(uzak.rdNesne.P.pelvis) : null,
       uzak: uzak.aktif ? { poz: v3(uzak.poz), yaw: +uzak.yaw.toFixed(4), can: uzak.can, canli: uzak.canli, faz: uzakK.vurus.faz, tip: uzakK.vurus.tip,
         sopaUcu: v3(uzakK.sopaUc), kilitli: uzakK.vurus.kilitli, fazZamani: +uzakK.vurus.t.toFixed(4), theta: +(uzakK.vurus.theta / DEG).toFixed(2),
         tamponBoyu: uzak.tampon.length, ofset: uzak.ofset === null ? null : +uzak.ofset.toFixed(4), isabet: uzakHedef.isabet, hasarIsabet: uzakHedef.hasarIsabet } : null,
@@ -2520,7 +2522,7 @@ function uzakIt(yon, hiz, nokta) {
 const oyuncu = { can: 100, canli: true, olumZamani: 0, rdNesne: { P: yeniIskelet(), M, rd: null } };
 function oyuncuHasarAl(m) {
   if (!oyuncu.canli) return;
-  const hasar = Math.round(sayi(m.d, 1, 1000, 0)); if (!hasar) return;
+  const hasar = Math.round(sayi(m.d, 1, 500, 0)); if (!hasar) { ag.bozuk++; return; }
   const no = sayi(m.no, 0, 1e9, -1); if (no >= 0 && no === uzak.sonHasarNo) return;   // vuruş başına tek hasar
   uzak.sonHasarNo = no;
   const yon = vek(m.y, 2, new V3(0, 0, -1)).normalize(), nokta = vek(m.p, 1000, g.gogus.clone()), hiz = sayi(m.h, 0, 200, 10);
@@ -2632,8 +2634,11 @@ function agMesajIsle(m) {
     case 'npcIsabet': {
       if (ag.rol !== 'kurucu') return;
       const n = npcler.find(q => q.ad === m.ad); if (!n) return;
-      const bolge = ['bas', 'govde', 'kol', 'bacak'].includes(m.b) ? m.b : 'govde';
-      const yon = vek(m.y, 2, new V3(0, 0, -1)).normalize(), nokta = vek(m.p, 1000, n.P.gogus.clone()), hiz = sayi(m.h, 0, 200, 10);
+      // sıkı doğrulama: aralık dışı ya da eksik alan varsa isabet yok sayılır
+      const bolge = ['bas', 'govde', 'kol', 'bacak'].includes(m.b) ? m.b : null;
+      const yonH = vek(m.y, 2, null), nokta = vek(m.p, 100, null), hiz = sayi(m.h, 0, 80, null);
+      if (!bolge || !yonH || !nokta || hiz === null || yonH.lengthSq() < 1e-6 || nokta.distanceTo(n.P.pelvis) > 2.5) { ag.bozuk++; return; }
+      const yon = yonH.normalize();
       n._sonBolge = bolge; n._sonParca = n.M.gogus;
       npcIt(n, yon, hiz, nokta);
       if (n.sonIsabetOldurdu || n.canli) temasSesi('npc', hiz, n.sonIsabetOldurdu);
