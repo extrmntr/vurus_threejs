@@ -858,34 +858,62 @@ function hasarYazilariGuncelle(dt) {
 // =====================================================================
 //  Simülasyon durumu
 // =====================================================================
-const kar = { poz: new V3(0, 0, 0), yaw: 0, hedefYaw: 0, hiz: new V3(), saldiriW: 0, alcalma: 0 };
-let kamYaw = 0, kamPitch = -0.08;
 const kamQ = new THREE.Quaternion(), kamTabanPoz = new V3(), kamPivot = new V3(), kamIleri = new V3();
 const _euler = new THREE.Euler(0, 0, 0, 'YXZ');
-const nisanNoktasi = new V3();
-const sopa = { G: new V3(), b: new V3() };            // G: iki elin ortası, b: kabzadan uca birim yön
-const sopaKabza = new V3(), sopaUc = new V3(), isabetBasNokta = new V3();
-const ayaklar = [0, 1].map(i => ({ i, poz: new V3(), yaw: 0, adim: null, kaldir: 0 }));
 let simZaman = 0, hitStopKalan = 0, sarsinti = 0, isabetSayaci = 0;
 const isabetKayitlari = [];
 
 function yeniCerceve() { return { pivot: new V3(), T: new V3(), d: new V3(0, 0, -1), r: new V3(1, 0, 0), u: new V3(0, 1, 0), s: new V3(1, 0, 0), n: new V3(0, -1, 0), erisim: 0.42 }; }
 const onizlemeCerceve = yeniCerceve();
-const vurus = {
-  faz: 'bekleme', tip: null, sigma: 1, t: 0, kilitli: false,
-  cerceve: yeniCerceve(), kaynak: { G: new V3(), b: new V3() }, hedefPoz: { G: new V3(), b: new V3() },
-  vurulanlar: new Set(), tampon: null, theta: 0, oncekiTheta: null, oncekiUc: new V3(), oncekiB: new V3(), oncekiPivot: new V3(),
-  temas: null, sayac: 0, kayit: null, alcBas: 0, alcHedef: 0,
-  kurulmaSure: 0.22, ayniTipKombo: false, sar: { b: null, g: null },
-};
-const g = { // hesaplanan iskelet (dünya konumları)
-  pelvis: new V3(), pelvisQ: new THREE.Quaternion(), gogus: new V3(), gogusQ: new THREE.Quaternion(),
-  boyun: new V3(), bas: new V3(), basQ: new THREE.Quaternion(),
-  omuz: [new V3(), new V3()], dirsek: [new V3(), new V3()], el: [new V3(), new V3()], tutus: [new V3(), new V3()],
-  kalca: [new V3(), new V3()], diz: [new V3(), new V3()], bilek: [new V3(), new V3()], bilekHedef: [new V3(), new V3()],
-  erisimOlcegi: 1, elHata: [0, 0], alfa: 0,
-  kalk: [0, 0], acik: [0, 0],   // dirsek kalkma / açılma ağırlıkları (0..1), [sol, sağ]
-};
+
+// ---- Karakter örneği ----
+// Oyuncu karakterinin tüm durumu (konum, nişan, vuruş durum makinesi, iskelet, ayaklar, sopa) bir örnekte tutulur.
+// Simülasyon fonksiyonları modül düzeyindeki `kar`, `vurus`, `g`, … bağlarını kullanır; karakterBagla(k) bu bağları
+// başka bir örneğe çevirir. Böylece çevrim içi uzak oyuncu, yerel oyuncuyla AYNI kodla (kopya olmadan) simüle edilir.
+function karakterDurumuYeni() {
+  return {
+    kar: { poz: new V3(0, 0, 0), yaw: 0, hedefYaw: 0, hiz: new V3(), saldiriW: 0, alcalma: 0 },
+    kamYaw: 0, kamPitch: -0.08,
+    nisanNoktasi: new V3(),
+    sopa: { G: new V3(), b: new V3() },            // G: iki elin ortası, b: kabzadan uca birim yön
+    sopaKabza: new V3(), sopaUc: new V3(), isabetBasNokta: new V3(),
+    ayaklar: [0, 1].map(i => ({ i, poz: new V3(), yaw: 0, adim: null, kaldir: 0 })),
+    vurus: {
+      faz: 'bekleme', tip: null, sigma: 1, t: 0, kilitli: false,
+      cerceve: yeniCerceve(), kaynak: { G: new V3(), b: new V3() }, hedefPoz: { G: new V3(), b: new V3() },
+      vurulanlar: new Set(), tampon: null, theta: 0, oncekiTheta: null, oncekiUc: new V3(), oncekiB: new V3(), oncekiPivot: new V3(),
+      temas: null, sayac: 0, kayit: null, alcBas: 0, alcHedef: 0,
+      kurulmaSure: 0.22, ayniTipKombo: false, sar: { b: null, g: null },
+      uzakKilitBekle: false,   // uzak oyuncu: kurulma, ağdan gelen kilit olayını bekler
+    },
+    g: { // hesaplanan iskelet (dünya konumları)
+      pelvis: new V3(), pelvisQ: new THREE.Quaternion(), gogus: new V3(), gogusQ: new THREE.Quaternion(),
+      boyun: new V3(), bas: new V3(), basQ: new THREE.Quaternion(),
+      omuz: [new V3(), new V3()], dirsek: [new V3(), new V3()], el: [new V3(), new V3()], tutus: [new V3(), new V3()],
+      kalca: [new V3(), new V3()], diz: [new V3(), new V3()], bilek: [new V3(), new V3()], bilekHedef: [new V3(), new V3()],
+      erisimOlcegi: 1, elHata: [0, 0], alfa: 0,
+      kalk: [0, 0], acik: [0, 0],   // dirsek kalkma / açılma ağırlıkları (0..1), [sol, sağ]
+      elKaldirma: 0,
+    },
+    oncekiHat: { a: new V3(), b: new V3(), gecerli: false },
+    ucHizOnceki: { p: new V3(), gecerli: false },
+    egimDis: null,   // uzak oyuncu: { f, b } — kurulmada kullanılacak eğim (gönderenin etkin eğimi)
+    yerel: true,
+  };
+}
+const yerelK = karakterDurumuYeni();
+let aktifK = yerelK;
+let kar = yerelK.kar, kamYaw = yerelK.kamYaw, kamPitch = yerelK.kamPitch, nisanNoktasi = yerelK.nisanNoktasi;
+let sopa = yerelK.sopa, sopaKabza = yerelK.sopaKabza, sopaUc = yerelK.sopaUc, isabetBasNokta = yerelK.isabetBasNokta;
+let ayaklar = yerelK.ayaklar, vurus = yerelK.vurus, g = yerelK.g, oncekiHat = yerelK.oncekiHat, ucHizOnceki = yerelK.ucHizOnceki;
+function karakterBagla(k) {
+  if (k === aktifK) return;
+  aktifK.kamYaw = kamYaw; aktifK.kamPitch = kamPitch;   // sayısal bağları önceki örneğe geri yaz
+  aktifK = k;
+  kar = k.kar; kamYaw = k.kamYaw; kamPitch = k.kamPitch; nisanNoktasi = k.nisanNoktasi;
+  sopa = k.sopa; sopaKabza = k.sopaKabza; sopaUc = k.sopaUc; isabetBasNokta = k.isabetBasNokta;
+  ayaklar = k.ayaklar; vurus = k.vurus; g = k.g; oncekiHat = k.oncekiHat; ucHizOnceki = k.ucHizOnceki;
+}
 // Öndeki kol = vuruşun gittiği taraf: forehand (sağdan sola) -> sol kol, backhand -> sağ kol.
 // Devamda öndeki elin kalkma ağırlığı: doğrudan fazdan hesaplanır (gecikmeli yumuşatma yok), böylece
 // vuruş fazında (temas anı dahil) her zaman tam 0'dır.
@@ -958,6 +986,7 @@ function otoEgimHesapla() {
   return ayar.otoEgimMin + (ayar.otoEgimMax - ayar.otoEgimMin) * t;
 }
 function etkinEgim(sigma) {
+  if (aktifK.egimDis) return sigma === -1 ? aktifK.egimDis.b : aktifK.egimDis.f;   // uzak oyuncu: gönderenin eğimi
   if (!ayar.otoEgim) return ayar.egim;
   const e = otoEgimHesapla();
   return (sigma === -1 && ayar.otoEgimTersSag) ? -e : e;
@@ -1053,7 +1082,7 @@ function saldiriBaslat(tip) {
   kar.hedefYaw = hedefYawHesapla(nisanNoktasi);   // vuruş başında gövde hedefin yatay yönüne döner
   if (!ayar.vurustaHareket) kar.hiz.set(0, 0, 0);   // eski davranış: vuruşta yürüme kilidi
   v.sayac++;
-  ses.savurmaBasladi = false;
+  if (aktifK.yerel) ses.savurmaBasladi = false;
 }
 function tusBasildi(tip) {
   if (komboAcik()) saldiriBaslat(tip);
@@ -1072,7 +1101,8 @@ function vurusAdim(dt) {
   v.t += dt;
   // faz geçişleri
   for (;;) {
-    if (v.faz === 'kurulma' && v.t >= v.kurulmaSure) {
+    // uzak oyuncu: kilit olayı gelene kadar (en çok 0.25 s fazla) kurulmada bekle; sonra izlediği çerçeveyle kilitle
+    if (v.faz === 'kurulma' && v.t >= v.kurulmaSure && !(v.uzakKilitBekle && !v.kilitli && v.t < v.kurulmaSure + 0.25)) {
       if (!v.kilitli) { kar.hedefYaw = hedefYawHesapla(nisanNoktasi); v.alcHedef = alcalmaHesapla(nisanNoktasi); cerceveKur(v.cerceve, pivotAlA(v.alcHedef, _pv), nisanNoktasi, v.alcHedef, etkinEgim(v.sigma)); v.kilitli = true; }
       v.faz = 'vurus'; v.t -= v.kurulmaSure; continue;
     }
@@ -1090,7 +1120,7 @@ function vurusAdim(dt) {
     kar.hedefYaw = hedefYawHesapla(nisanNoktasi);   // gövde kurulma boyunca hedefi takip eder, kilitte sabitlenir
     v.alcHedef = alcalmaHesapla(nisanNoktasi);
     cerceveKur(v.cerceve, pivotAlA(v.alcHedef, _pv), nisanNoktasi, v.alcHedef, etkinEgim(v.sigma));   // oto eğim nişanla birlikte takip
-    if (v.t >= ayar.nisanKilit * v.kurulmaSure) v.kilitli = true;
+    if (!v.uzakKilitBekle && v.t >= ayar.nisanKilit * v.kurulmaSure) v.kilitli = true;
   }
   if (v.faz === 'kurulma') kar.alcalma = v.alcBas + (v.alcHedef - v.alcBas) * yumusak(v.t / v.kurulmaSure);
   else if (v.faz === 'toparlanma') kar.alcalma = v.alcHedef * (1 - yumusak(v.t / ayar.toparlanma));
@@ -1348,7 +1378,6 @@ function govdeHesapla() {
 // =====================================================================
 //  Temas ölçümü ve isabet testi
 // =====================================================================
-const oncekiHat = { a: new V3(), b: new V3(), gecerli: false };
 const _sa = new V3(), _sb = new V3(), _p = new V3(), _pa = new V3(), _pb = new V3(), _hizV = new V3(), _tu = new V3(), _tb = new V3();
 const _ib1 = new V3(), _ib2 = new V3(), _ib3 = new V3();
 function isabetBolgesiMesafe(uc, yon, T) {
@@ -1654,7 +1683,6 @@ function adim(dt) {
   savurmaGuncelle();
   hedefFizigi(dt);
 }
-const ucHizOnceki = { p: new V3(), gecerli: false };
 const _uy = new V3();
 function ucYerel() { return yerele(kar.yaw, _tmp.subVectors(sopaUc, kar.poz), _uy); }
 
