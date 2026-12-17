@@ -79,8 +79,8 @@
 </div>
 <div id="egimHud" title="Fare tekerleği, 1/2 ya da ok tuşları ile değiştir">
   <span>Yay eğimi</span>
-  <input type="range" id="egimKaydirac" min="-45" max="60" step="1" value="18">
-  <span id="egimDeger">18°</span>
+  <input type="range" id="egimKaydirac" min="-45" max="60" step="1" value="0">
+  <span id="egimDeger">yatay</span>
   <span id="egimOto">OTO</span>
 </div>
 
@@ -124,11 +124,13 @@ const SOPA = { boy: 0.85, solTutus: 0.06, sagTutus: 0.15, merkez: 0.105, isabetB
 // Kemik uzunlukları (UE mannequin oranlarına yakın, ~1.80 m)
 const KEMIK = { ustKol: 0.29, altKol: 0.29, uyluk: 0.45, baldir: 0.44, omuzX: 0.19, omuzY: 0.07,
                 kalcaX: 0.10, kalcaY: -0.06, omurga: 0.40, bilekY: 0.085, pelvisY: 1.01 };
-// Duruş: sol ayak (0) biraz önde, sağ ayak (1) biraz geride; yaw = ayak ucunun dışa dönüklüğü
-const DURUS = [ { x: -0.15, z: -0.07, yaw: 0.20 }, { x: 0.15, z: 0.09, yaw: -0.30 } ];
-// Bekleme pozu (karakter yerel ekseni: +x sağ, +y yukarı, -z ileri)
-const BEKLEME_G = new V3(0.10, 1.07, -0.30);
-const BEKLEME_B = new V3(0.35, 0.75, -0.55).normalize();
+// Duruş: ayaklar omuz genişliğinde (omuz eklemleri arası 0.38 m); sol ayak (0) biraz önde, sağ ayak (1) biraz geride;
+// yaw = ayak ucunun dışa dönüklüğü
+const DURUS = [ { x: -0.19, z: -0.07, yaw: 0.20 }, { x: 0.19, z: 0.09, yaw: -0.30 } ];
+// Bekleme pozu (karakter yerel ekseni: +x sağ, +y yukarı, -z ileri): sopa alçakta, sağ kalçada tutulur,
+// ucu ileri ve yukarı (~35°) bakar. Eller sol omuzdan erişilebilecek kadar yüksek (erişim ölçeği 1).
+const BEKLEME_G = new V3(0.14, 1.02, -0.20);
+const BEKLEME_B = new V3(-0.05, 0.57, -0.82).normalize();
 
 // =====================================================================
 //  Ayarlar (lil-gui ile değiştirilebilir)
@@ -136,7 +138,7 @@ const BEKLEME_B = new V3(0.35, 0.75, -0.55).normalize();
 const ayar = {
   kurulma: 0.22, vurus: 0.14, devam: 0.28, toparlanma: 0.30,
   baslangicAci: 115, bitisAci: 150, vurusSonuOrani: 0.30,
-  egim: 18, erisim: 0.42, elOrani: 0.55,
+  egim: 0, erisim: 0.42, elOrani: 0.55,   // egim: varsayılan yatay savurma (v3; önceden 18)
   nisanKilit: 1.0, tusHafiza: 0.25, komboAcilis: 0.35,
   hitStop: 0.05, itmeGucu: 1.0,
   zamanOlcegi: 1.0,
@@ -149,9 +151,7 @@ const ayar = {
   kalcaInisi: 0.11,   // tam alçalmada kalça inişi (m): hafif diz kırma
   ayniTipEkKurulma: 0.12,   // aynı tip art arda vuruşta kurulmaya eklenen süre (s)
   dirsekKalkma: 1.0,   // öndeki kolun dirseğinin kalkma miktarı (0 = eski davranış)
-  // backhand öndeki (sağ) kol ince ayarı (panelde yok): devamda el en az omzun 8 cm altına kalkar,
-  // kalkma devamın ilk %35'inde tamamlanır; sağ dirsek kutbu biraz daha yukarı bakar.
-  _elHedef: -0.08, _elRampa: 0.35, _kutupYSag: 1.2,
+  omuzUstuBitis: 1.0,   // devam sonunda sopa öndeki omzun üstünde biter (0 = eski düz, düzlem içi bitiş)
   sesDuzeyi: 0.7, savurmaSesi: true, sessiz: false,
 };
 
@@ -927,7 +927,7 @@ function karakterDurumuYeni() {
       kalca: [new V3(), new V3()], diz: [new V3(), new V3()], bilek: [new V3(), new V3()], bilekHedef: [new V3(), new V3()],
       erisimOlcegi: 1, elHata: [0, 0], alfa: 0,
       kalk: [0, 0], acik: [0, 0],   // dirsek kalkma / açılma ağırlıkları (0..1), [sol, sağ]
-      elKaldirma: 0,
+      bitisW: 0,   // omuz üstü bitişte öndeki dirseğin omuz hizası kutbu ağırlığı
     },
     oncekiHat: { a: new V3(), b: new V3(), gecerli: false },
     ucHizOnceki: { p: new V3(), gecerli: false },
@@ -949,13 +949,14 @@ function karakterBagla(k) {
   ayaklar = k.ayaklar; vurus = k.vurus; g = k.g; oncekiHat = k.oncekiHat; ucHizOnceki = k.ucHizOnceki;
 }
 // Öndeki kol = vuruşun gittiği taraf: forehand (sağdan sola) -> sol kol, backhand -> sağ kol.
-// Devamda öndeki elin kalkma ağırlığı: doğrudan fazdan hesaplanır (gecikmeli yumuşatma yok), böylece
-// vuruş fazında (temas anı dahil) her zaman tam 0'dır.
-function elKaldirmaAgirligi() {
+// Omuz üstü bitişin faz ağırlığı (0..1, ayar çarpanı hariç): doğrudan fazdan hesaplanır (gecikmeli yumuşatma yok),
+// böylece vuruş fazında (temas anı dahil) her zaman tam 0'dır. Devamda 0'dan 0 türevle 1'e çıkar, toparlanmada
+// 1'den 0'a iner; kombo kurulmasında başladığı andaki değerden (v.bitisBas) 0'a iner.
+function bitisAgirligi() {
   const v = vurus;
-  if (v.faz === 'devam') return yumusak(v.t / (ayar._elRampa * ayar.devam));
+  if (v.faz === 'devam') return yumusak(v.t / ayar.devam);
   if (v.faz === 'toparlanma') return 1 - yumusak(v.t / ayar.toparlanma);
-  // kurulmada 0: kombo kaynak pozu (sopa.G) kalkmış eli zaten içerir ve kurulma karışımı onu sürekli biçimde bırakır
+  if (v.faz === 'kurulma') return (v.bitisBas || 0) * (1 - yumusak(v.t / v.kurulmaSure));
   return 0;
 }
 function dirsekAgirliklari(dt) {
@@ -1049,13 +1050,58 @@ function vurusAcilari(sigma) {
   return { bas, ara: son * ayar.vurusSonuOrani, son };
 }
 // vuruş fazı: θ = bas + Δ1·u² (hızlanır); devam: θ = ara + Δ2·(1-(1-u)^m), m hız sürekliliği için seçilir
+function devamUssu(bas, ara, son) {
+  const d1 = ara - bas, d2 = son - ara;
+  return Math.abs(d2) > 1e-4 ? clamp((2 * d1 * ayar.devam) / (d2 * ayar.vurus), 1, 12) : 1;
+}
 function vurusTheta(faz, t, sigma) {
   const { bas, ara, son } = vurusAcilari(sigma);
   if (faz === 'vurus') { const u = clamp(t / ayar.vurus, 0, 1); return bas + (ara - bas) * u * u; }
-  const d1 = ara - bas, d2 = son - ara;
-  const m = Math.abs(d2) > 1e-4 ? clamp((2 * d1 * ayar.devam) / (d2 * ayar.vurus), 1, 12) : 1;
+  const m = devamUssu(bas, ara, son);
   const u = clamp(t / ayar.devam, 0, 1);
-  return ara + d2 * (1 - Math.pow(1 - u, m));
+  return ara + (son - ara) * (1 - Math.pow(1 - u, m));
+}
+// devam fazında θ'ya ulaşılan süre (vurusTheta'nın tersi; hata ayıklama yayı çizimi için)
+function devamSuresi(theta, sigma) {
+  const { bas, ara, son } = vurusAcilari(sigma);
+  if (Math.abs(son - ara) < 1e-6) return ayar.devam;
+  const k = clamp((theta - ara) / (son - ara), 0, 1);
+  return ayar.devam * (1 - Math.pow(1 - k, 1 / devamUssu(bas, ara, son)));
+}
+
+// ---- Omuz üstü bitiş ----
+// Düz yay devamın sonunda sopayı göğüs hizasında, düzlem içinde arkaya bırakıyordu. Bitiş pozu bunun yerine
+// sopayı öndeki omzun (forehand sol, backhand sağ) üstünden geriye-yukarı uzatır; eller o omzun önündedir.
+// Poz yalnız eşitlenen verilerden türer: kilitli çerçevenin YATAY yönleri (f = yukarı × r ileri, r sağ), dünya
+// yukarısı ve çerçeve pivotu (gövdeyle taşınır). Böylece nişan pitch'inden, yay eğiminden ve oto eğimden bağımsızdır;
+// alçalmada pivotla birlikte iner. Backhand, sigma ile aynanın kendisidir.
+// Sayılar (pivota göre, m; yön bileşenleri): eller 5 cm önde, 25 cm yanda, 2 cm yukarıda;
+// sopa yönü ∝ (geri 0.75, yan 0.25, yukarı 0.6) -> ~37° yükselen, arkaya bakan sopa.
+const BITIS = { ileri: 0.05, yan: -0.25, yukari: 0.02, bIleri: -0.75, bYan: -0.25, bYukari: 0.6, donGogus: 0.25, donPelvis: 0.15 };
+window.__BITIS = BITIS;   // GECICI ayar
+const _bf = new V3();
+function bitisPozu(c, sigma, out) {
+  _bf.crossVectors(YUKARI, c.r).normalize();   // çerçevenin yatay ileri yönü (r her zaman yataydır)
+  out.G.copy(c.pivot).addScaledVector(_bf, BITIS.ileri).addScaledVector(c.r, sigma * BITIS.yan).addScaledVector(YUKARI, BITIS.yukari);
+  out.b.copy(_bf).multiplyScalar(BITIS.bIleri).addScaledVector(c.r, sigma * BITIS.bYan).addScaledVector(YUKARI, BITIS.bYukari).normalize();
+  return out;
+}
+// Devam pozu: düz yay + w·(bitiş − düz yayın sonu). w = omuzUstuBitis·yumusak(t/devam): faz başında 0 değer ve 0
+// türev (vuruş->devam sınırında sıçrama yok, temas ve isabet testi değişmez), sonda tam bitiş pozu.
+// Sopa yönü, düz sonu bitişe çeviren dönmenin w kadarı ile döndürülür.
+const _yS = { G: new V3(), b: new V3() }, _bP = { G: new V3(), b: new V3() };
+const _bq = new THREE.Quaternion(), _bqw = new THREE.Quaternion(), _bqI = new THREE.Quaternion();
+function devamPozu(c, t, sigma, out) {
+  yayPozu(c, vurusTheta('devam', t, sigma), out);
+  const w = clamp(ayar.omuzUstuBitis, 0, 1) * yumusak(t / ayar.devam);
+  if (w <= 0) return out;
+  yayPozu(c, vurusAcilari(sigma).son, _yS);
+  bitisPozu(c, sigma, _bP);
+  out.G.addScaledVector(_bP.G.sub(_yS.G), w);
+  _bq.setFromUnitVectors(_yS.b, _bP.b);
+  _bqw.slerpQuaternions(_bqI, _bq, w);
+  out.b.applyQuaternion(_bqw).normalize();
+  return out;
 }
 function beklemePozu(out) {
   yerelden(kar.yaw, BEKLEME_G.x, BEKLEME_G.y, BEKLEME_G.z, out.G).add(kar.poz);
@@ -1103,6 +1149,9 @@ function saldiriBaslat(tip) {
   const v = vurus;
   // aynı tip art arda vuruşta sopa önden, geldiği yay üzerinden geri döner: okunaklı olsun diye kurulma biraz uzar
   const ayniTipKombo = v.faz !== 'bekleme' && v.tip === tip;
+  // kombo: önceki vuruşun öndeki dirseğinin bitiş kutbu kurulma boyunca sürekli bırakılır (kol, önceki tipten)
+  v.bitisBas = v.faz !== 'bekleme' && v.tip ? bitisAgirligi() : 0;
+  v.bitisKol = v.sigma === 1 ? 0 : 1;
   v.kurulmaSure = ayar.kurulma + (ayniTipKombo ? ayar.ayniTipEkKurulma : 0);
   v.ayniTipKombo = ayniTipKombo;
   v.tip = tip; v.sigma = tip === 'forehand' ? 1 : -1;
@@ -1144,7 +1193,8 @@ function vurusAdim(dt) {
     if (v.faz === 'vurus' && v.t >= ayar.vurus) { v.faz = 'devam'; v.t -= ayar.vurus; continue; }
     if (v.faz === 'devam' && v.t >= ayar.devam) {
       v.faz = 'toparlanma'; v.t -= ayar.devam;
-      yayPozu(v.cerceve, vurusAcilari(v.sigma).son, v.kaynak); v.kaynak.G.sub(v.cerceve.pivot); v.sar = { b: null, g: null }; continue;
+      // toparlanmanın kaynağı devam sonundaki gerçek poz (omuz üstü bitiş düzlem dışıdır)
+      devamPozu(v.cerceve, ayar.devam, v.sigma, v.kaynak); v.kaynak.G.sub(v.cerceve.pivot); v.sar = { b: null, g: null }; continue;
     }
     if (v.faz === 'toparlanma' && v.t >= ayar.toparlanma) { v.faz = 'bekleme'; v.t = 0; v.tip = null; v.alcHedef = 0; kar.alcalma = 0; pivotAl(_pv); beklemePozu(sopa); return; }
     break;
@@ -1167,9 +1217,12 @@ function vurusAdim(dt) {
     _hedefOfs.subVectors(v.hedefPoz.G, v.cerceve.pivot);
     duzlemselKaristir(v.cerceve, v.kaynak.G, v.kaynak.b, _hedefOfs, v.hedefPoz.b, yumusak(v.t / v.kurulmaSure), _pv, sopa, v.sar);
     v.theta = ac.bas;
-  } else if (v.faz === 'vurus' || v.faz === 'devam') {
+  } else if (v.faz === 'vurus') {
     v.theta = vurusTheta(v.faz, v.t, v.sigma);
     yayPozu(v.cerceve, v.theta, sopa);
+  } else if (v.faz === 'devam') {
+    v.theta = vurusTheta(v.faz, v.t, v.sigma);
+    devamPozu(v.cerceve, v.t, v.sigma, sopa);
   } else if (v.faz === 'toparlanma') {
     beklemePozu(v.hedefPoz);
     _hedefOfs.subVectors(v.hedefPoz.G, _pv);
@@ -1324,6 +1377,28 @@ function tutuslariHesapla(G, b, outSol, outSag) {
   outSol.copy(G).addScaledVector(b, SOPA.solTutus - SOPA.merkez);   // sol el kabzaya yakın
   outSag.copy(G).addScaledVector(b, SOPA.sagTutus - SOPA.merkez);   // sağ el üstte
 }
+// Omuz üstü bitişte öndeki dirseği omuz hizasına getiren IK kutbu. ikiKemikIK dirseği
+// omuz + eksen·l1·cosA + dik·l1·sinA'ya koyar (dik = kutbun eksene dik birimi). dik'in düşey bileşeni
+// dirsek yüksekliği omuzla aynı olacak biçimde çözülür; eksene ve düşeye dik (yatay) bileşeni tercih yönüne bakar.
+const BITIS_DIRSEK = { dis: 0.7, ileri: 0.7 };   // tercih edilen dirsek yönü (göğüs ekseninde: dışa, öne)
+window.__BITIS_DIRSEK = BITIS_DIRSEK;   // GECICI ayar
+const _ok1 = new V3(), _ok2 = new V3(), _bk = new V3();
+function omuzHizasiKutup(omuz, el, tercih, out) {
+  const l1 = KEMIK.ustKol, l2 = KEMIK.altKol;
+  _ok1.subVectors(el, omuz); const d = _ok1.length();
+  if (d < 1e-6 || Math.abs(_ok1.y / d) > 0.999) return out.copy(tercih).normalize();
+  _ok1.divideScalar(d);
+  const dk = clamp(d, Math.abs(l1 - l2) + 1e-4, l1 + l2 - 1e-5);
+  const cosA = clamp((l1 * l1 + dk * dk - l2 * l2) / (2 * l1 * dk), -1, 1), sinA = Math.sqrt(1 - cosA * cosA);
+  if (sinA < 1e-4) return out.copy(tercih).normalize();
+  // u: düşeyin eksene dik birimi (u.y = sqrt(1 - ax.y²)), yan: eksen × u (yatay)
+  const uy = Math.sqrt(1 - _ok1.y * _ok1.y);
+  _ok2.set(0, 1, 0).addScaledVector(_ok1, -_ok1.y).divideScalar(uy);
+  const a = clamp((-cosA * _ok1.y / sinA) / uy, -1, 1), bb = Math.sqrt(1 - a * a);
+  out.crossVectors(_ok1, _ok2).normalize();
+  if (out.dot(tercih) < 0) out.negate();
+  return out.multiplyScalar(bb).addScaledVector(_ok2, a);
+}
 // Kol erişimi yetmezse sopa pivotunu (el merkezini) gövdeye doğru yaklaştır; kol asla uzamaz.
 function erisimSinirla(pivot) {
   const maks = (KEMIK.ustKol + KEMIK.altKol) * 0.995;
@@ -1345,8 +1420,11 @@ function govdeHesapla() {
   // ellerin karaktere göre yatay açısı -> burulma
   _h.subVectors(sopa.G, pivot); yerele(kar.yaw, _h, _hy);
   const alfa = clamp(Math.atan2(-_hy.x, -_hy.z), -1.9, 1.9); g.alfa = alfa;
-  const pelvisYaw = kar.yaw + 0.30 * alfa;
-  const gogusYaw = kar.yaw + clamp(0.6 * alfa, -1.15, 1.15);
+  // omuz üstü bitiş: kalça ve göğüs vuruş yönünde biraz daha döner (işaretli ağırlık, bitişle birlikte gelir/gider)
+  const bk = vurus.faz === 'kurulma' ? (vurus.bitisKol === 0 ? 1 : -1) : vurus.sigma;
+  const bw = vurus.tip ? bk * bitisAgirligi() * clamp(ayar.omuzUstuBitis, 0, 1) : 0;
+  const pelvisYaw = kar.yaw + 0.30 * alfa + BITIS.donPelvis * bw;
+  const gogusYaw = kar.yaw + clamp(0.6 * alfa, -1.15, 1.15) + BITIS.donGogus * bw;
   const kayma = -0.05 * Math.sin(alfa) * W;                        // ağırlık aktarımı (yanal)
   const adimBob = Math.max(ayaklar[0].kaldir, ayaklar[1].kaldir) * 0.25;
   const kosuOran = clamp((kar.hiz.length() - YURUME_HIZI) / (KOSU_HIZI - YURUME_HIZI), 0, 1);
@@ -1370,28 +1448,24 @@ function govdeHesapla() {
     g.omuz[i].set(tr * KEMIK.omuzX, KEMIK.omuzY, 0).applyQuaternion(g.gogusQ).add(g.gogus);
   }
   // erişim sınırı + kol IK
-  // Devamda öndeki el omuz hizasına doğru kalkar (yalnız el omzun altındaysa; temastan sonra, devam fazında).
-  // Backhand'in yayı aşağı indiği için sağ el omzun ~18 cm altında kalıyor ve dirsek kutupla ne kadar
-  // çevrilse de geometrik olarak omzun ~+11 cm üstüne çıkamıyordu. Sopa yönü değişmez, yalnız düşey ötelenir.
-  g.elKaldirma = 0;
-  const wk = elKaldirmaAgirligi() * Math.min(1, ayar.dirsekKalkma);
-  if (wk > 0 && vurus.tip && vurus.sigma === -1) {   // yalnız backhand: forehand'in eli zaten yukarıda biter
-    const on = 1, sg = 1;
-    const elY = sopa.G.y + sopa.b.y * 0.045 * sg;
-    const eksik = g.omuz[on].y + ayar._elHedef - elY;
-    if (eksik > 0) { g.elKaldirma = eksik * wk; sopa.G.y += g.elKaldirma; }
-  }
   g.erisimOlcegi = erisimSinirla(pivot);
+  // omuz üstü bitiş: öndeki kolun dirseği omuz hizasına (kutup analitik seçilir), ağırlık bitişle birlikte
+  const bitisKol = vurus.faz === 'kurulma' ? vurus.bitisKol : (vurus.sigma === 1 ? 0 : 1);
+  g.bitisW = vurus.tip ? bitisAgirligi() * clamp(ayar.omuzUstuBitis, 0, 1) * Math.min(1, ayar.dirsekKalkma) : 0;
   for (let i = 0; i < 2; i++) {
     const tr = i === 0 ? -1 : 1;
     // dirsek kutbu: temel aşağı-dışa-geriye; öndeki kol vuruş sonu/devamda yukarı-dışa ("tavuk kanadı"),
     // arka kol kurulmada geriye-dışa açılır. Ağırlıklar dirsekAgirliklari() ile zaman içinde yumuşatılır.
     const k = ayar.dirsekKalkma, wk = g.kalk[i] * k, wa = g.acik[i] * k * 0.7;
-    const kutupY = i === 1 ? ayar._kutupYSag : 0.55;   // backhand'in öndeki kolu (sağ) için daha yukarı kutup
     _kutup.set(
       tr * (0.55 + (1.0 - 0.55) * wk + (0.8 - 0.55) * wa),
-      -1 + (kutupY + 1) * wk + (-0.35 + 1) * wa,
+      -1 + (0.55 + 1) * wk + (-0.35 + 1) * wa,
       0.3 + (0.05 - 0.3) * wk + (0.9 - 0.3) * wa).applyQuaternion(g.gogusQ).normalize();
+    if (i === bitisKol && g.bitisW > 0) {
+      _tmp.set(tr * BITIS_DIRSEK.dis, 0, -BITIS_DIRSEK.ileri).applyQuaternion(g.gogusQ);   // tercih: dışa-öne
+      omuzHizasiKutup(g.omuz[i], g.tutus[i], _tmp, _bk);
+      _kutup.lerp(_bk, g.bitisW); if (_kutup.lengthSq() < 1e-8) _kutup.copy(_bk); _kutup.normalize();
+    }
     ikiKemikIK(g.omuz[i], g.tutus[i], KEMIK.ustKol, KEMIK.altKol, _kutup, g.dirsek[i], g.el[i]);
     g.elHata[i] = g.el[i].distanceTo(g.tutus[i]);
   }
@@ -1660,11 +1734,12 @@ let isabetIsaretIdx = 0;
 function isabetIsaretle(p) { const m = isabetIsaretleri[isabetIsaretIdx++ % isabetIsaretleri.length]; m.position.copy(p); m.visible = true; }
 const _yp = { G: new V3(), b: new V3() }, _m4 = new THREE.Matrix4(), _n = new V3();
 function yayCiz(l, c, sigma) {
-  const { bas, son } = vurusAcilari(sigma);
+  const { bas, ara, son } = vurusAcilari(sigma);
   const arr = l.geometry.attributes.position.array;
   for (let i = 0; i < YAY_N; i++) {
     const th = bas + (son - bas) * i / (YAY_N - 1);
-    yayPozu(c, th, _yp);
+    // vuruş fazı düzlem içi; devam kısmı gerçek devam pozuyla (omuz üstü bitiş dahil) çizilir
+    if ((th - ara) * sigma < 0) devamPozu(c, devamSuresi(th, sigma), sigma, _yp); else yayPozu(c, th, _yp);
     const ux = _yp.G.x + _yp.b.x * (SOPA.boy - SOPA.merkez), uy = _yp.G.y + _yp.b.y * (SOPA.boy - SOPA.merkez), uz = _yp.G.z + _yp.b.z * (SOPA.boy - SOPA.merkez);
     arr[i * 3] = ux; arr[i * 3 + 1] = uy; arr[i * 3 + 2] = uz;
   }
@@ -1954,6 +2029,7 @@ fY.add(ayar, 'elOrani', 0, 1, 0.01).name('El yayı oranı');
 fY.add(ayar, 'alcalma', 0, 1, 0.01).name('Alçak hedefe alçalma (0 = kapalı)');
 fY.add(ayar, 'kalcaInisi', 0, 0.35, 0.01).name('Alçalmada kalça inişi (m)');
 fY.add(ayar, 'dirsekKalkma', 0, 1.5, 0.05).name('Öndeki dirsek kalkması (0 = eski)');
+fY.add(ayar, 'omuzUstuBitis', 0, 1, 0.05).name('Omuz üstü bitiş (0 = eski düz bitiş)');
 const fOto = gui.addFolder('Otomatik eğim');
 fOto.add(ayar, 'otoEgim').name('Otomatik eğim (E)').listen().onChange(v => otoEgimAyarla(v));
 fOto.add(ayar, 'otoEgimMin', EGIM_MIN, EGIM_MAX, 1).name('Oto eğim min (°) — en aşağı nişan').onChange(() => egimDegisti());
@@ -1999,12 +2075,15 @@ hudGuncelle();
 //  Paneldeki tüm ayarlar + HUD yay eğimi + sessiz + hata ayıklama görselleri kaydedilir.
 //  "_" ile başlayan iç ayarlar kaydedilmez. ?temiz=1 ile kayıt ne okunur ne yazılır (testler için).
 // =====================================================================
-// v2: "Sağ tıkta oto eğimi ters çevir" varsayılanı açık oldu. Eski (v1) kayıt bir kereliğine v2'ye taşınır;
-// bu ayar hariç tutulur (yeni varsayılana geçer), diğer ayarlar korunur.
-const KAYIT_ANAHTARI = 'vurus_ayarlar_v2';
-const ESKI_KAYIT_ANAHTARI = 'vurus_ayarlar_v1';
-const GECISTE_SIFIRLANAN = ['otoEgimTersSag'];
-let kayitGecisi = false;   // v1 -> v2 taşındı mı (bu açılışta)
+// v2: "Sağ tıkta oto eğimi ters çevir" varsayılanı açık oldu. v3: yay eğiminin varsayılanı 0 (yatay savurma) oldu.
+// Eski kayıt (v2, yoksa v1) bir kereliğine v3'e taşınır; o sürümden sonra varsayılanı değişen ayarlar hariç
+// tutulur (yeni varsayılana geçer), diğer ayarlar korunur.
+const KAYIT_ANAHTARI = 'vurus_ayarlar_v3';
+const ESKI_KAYITLAR = [   // yeniden eskiye: ilk bulunan taşınır
+  { anahtar: 'vurus_ayarlar_v2', haric: ['egim'] },
+  { anahtar: 'vurus_ayarlar_v1', haric: ['otoEgimTersSag', 'egim'] },
+];
+let kayitGecisi = false;   // eski kayıt v3'e taşındı mı (bu açılışta; taşınan anahtar adı)
 const TEMIZ_MOD = new URLSearchParams(location.search).get('temiz') === '1';
 const VARSAYILAN = {};
 for (const k of Object.keys(ayar)) if (!k.startsWith('_')) VARSAYILAN[k] = ayar[k];
@@ -2017,7 +2096,10 @@ function kayitliAyarlariOku() {
   let ham = null, haric = [];
   try {
     ham = localStorage.getItem(KAYIT_ANAHTARI);
-    if (!ham) { ham = localStorage.getItem(ESKI_KAYIT_ANAHTARI); if (ham) { kayitGecisi = true; haric = GECISTE_SIFIRLANAN; } }
+    for (const e of ESKI_KAYITLAR) {
+      if (ham) break;
+      ham = localStorage.getItem(e.anahtar); if (ham) { kayitGecisi = e.anahtar; haric = e.haric; }
+    }
   } catch (e) { return 0; }
   if (!ham) return 0;
   let veri; try { veri = JSON.parse(ham); } catch (e) { return 0; }   // bozuk JSON: varsayılanlar
@@ -2066,7 +2148,7 @@ function ayarlariUygula() {
 function varsayilanlaraDon() {
   for (const k of Object.keys(VARSAYILAN)) ayar[k] = VARSAYILAN[k];
   clearTimeout(kayitZamanlayici);
-  try { localStorage.removeItem(KAYIT_ANAHTARI); localStorage.removeItem(ESKI_KAYIT_ANAHTARI); } catch (e) { /* yok say */ }
+  try { localStorage.removeItem(KAYIT_ANAHTARI); for (const e of ESKI_KAYITLAR) localStorage.removeItem(e.anahtar); } catch (e) { /* yok say */ }
   sonKayit = ayarSerilestir();   // varsayılanlar yeniden yazılmasın: kayıt silinmiş kalsın
   ayarlariUygula();
 }
@@ -2074,8 +2156,8 @@ fG.add({ f: varsayilanlaraDon }, 'f').name('Varsayılanlara dön (ayarlar)');
 gui.onChange(kaydetPlanla);
 const yuklenenAyarSayisi = TEMIZ_MOD ? 0 : kayitliAyarlariOku();
 sonKayit = ayarSerilestir();
-if (kayitGecisi && !TEMIZ_MOD) {   // bir kerelik geçiş: v2'yi hemen yaz, v1'i sil
-  try { localStorage.setItem(KAYIT_ANAHTARI, sonKayit); localStorage.removeItem(ESKI_KAYIT_ANAHTARI); } catch (e) { /* yok say */ }
+if (kayitGecisi && !TEMIZ_MOD) {   // bir kerelik geçiş: v3'ü hemen yaz, eski kayıtları sil
+  try { localStorage.setItem(KAYIT_ANAHTARI, sonKayit); for (const e of ESKI_KAYITLAR) localStorage.removeItem(e.anahtar); } catch (e) { /* yok say */ }
 }
 if (yuklenenAyarSayisi > 0) ayarlariUygula();
 // panel dışı değişiklikleri de yakala (HUD, tekerlek, tuşlar, test API'si): değişiklik varsa gecikmeli kaydet
@@ -2121,7 +2203,11 @@ function durum() {
     erisimOlcegi: +g.erisimOlcegi.toFixed(4),
     alcalma: +kar.alcalma.toFixed(4), alcalmaHedef: +vurus.alcHedef.toFixed(4), onizlemeAlcalma: +onizlemeAlcalma.toFixed(4),
     pelvisY: +g.pelvis.y.toFixed(4), basMerkezi: v3(g.bas), gogusMerkezi: v3(g.gogus), pelvisMerkezi: v3(g.pelvis),
-    dirsek: { sol: v3(g.dirsek[0]), sag: v3(g.dirsek[1]), solOmuz: v3(g.omuz[0]), sagOmuz: v3(g.omuz[1]), kalk: g.kalk.map(x => +x.toFixed(3)), elKaldirma: +(g.elKaldirma || 0).toFixed(4) },
+    // kalça/göğüs/baş yaw'ı (dünya, derece; + = sola) ve başın bakış yönü
+    govdeYaw: (() => { const y = (q) => +(yonYaw(new V3(0, 0, -1).applyQuaternion(q)) / DEG).toFixed(2);
+      return { pelvis: y(g.pelvisQ), gogus: y(g.gogusQ), bas: y(g.basQ), basBakis: v3(new V3(0, 0, -1).applyQuaternion(g.basQ)) }; })(),
+    bacak: { kalca: [v3(g.kalca[0]), v3(g.kalca[1])], diz: [v3(g.diz[0]), v3(g.diz[1])] },
+    dirsek: { sol: v3(g.dirsek[0]), sag: v3(g.dirsek[1]), solOmuz: v3(g.omuz[0]), sagOmuz: v3(g.omuz[1]), kalk: g.kalk.map(x => +x.toFixed(3)), bitisW: +(g.bitisW || 0).toFixed(4) },
     kurulmaSure: vurus.kurulmaSure ?? null, ayniTipKombo: !!vurus.ayniTipKombo,
     egim: ayar.egim,
     otoEgim: { acik: !!ayar.otoEgim, min: ayar.otoEgimMin, max: ayar.otoEgimMax, tersSag: !!ayar.otoEgimTersSag, hesaplanan: +otoEgimHesapla().toFixed(3) },
@@ -2232,7 +2318,7 @@ const AG_DOGUS = { kurucu: [0, 0, 0], katilan: [-1.2, 3.0, 0] };   // [x, z, yaw
 // oynanışı etkileyen ayarlar: bağlantı süresince oda sahibininki geçerli (katılanın kaydı değişmez)
 const AG_PAYLASILAN = ['kurulma', 'vurus', 'devam', 'toparlanma', 'baslangicAci', 'bitisAci', 'vurusSonuOrani', 'erisim', 'elOrani',
   'nisanKilit', 'tusHafiza', 'komboAcilis', 'itmeGucu', 'zamanOlcegi', 'vurustaHareket', 'alcalma', 'kalcaInisi', 'ayniTipEkKurulma',
-  'npcCan', 'npcTabanHasar', 'npcBasCarpani', 'npcItme'];
+  'npcCan', 'npcTabanHasar', 'npcBasCarpani', 'npcItme', 'omuzUstuBitis'];   // omuzUstuBitis: uzak devam pozu iki tarafta aynı olsun
 
 function agKodUret() { let s = ''; const a = new Uint32Array(6); crypto.getRandomValues(a); for (const x of a) s += AG_KOD_HARF[x % AG_KOD_HARF.length]; return s; }
 function agKodTemizle(k) { return String(k || '').toUpperCase().replace(/^VURUS-/, '').replace(/[^A-Z0-9]/g, '').slice(0, 6); }
@@ -2412,7 +2498,7 @@ const uzakNisanMeshleri = [uzakM.pelvis, uzakM.karin, uzakM.gogus, uzakM.bas, ..
 for (const m of uzakNisanMeshleri) m.userData.npcAd = 'uzakOyuncu';
 const uzak = {
   aktif: false, can: 100, canli: true, tampon: [], ofset: null, sonZ: -1, flas: 0,
-  poz: new V3(), yaw: 0, hiz: new V3(), nisan: new V3(), nisanYaw: 0, nisanPitch: 0, egf: 18, egb: 18,
+  poz: new V3(), yaw: 0, hiz: new V3(), nisan: new V3(), nisanYaw: 0, nisanPitch: 0, egf: 0, egb: 0,
   rd: null, rdNesne: { P: yeniIskelet(), M: uzakM, rd: null }, P: yeniIskelet(), sonHasarNo: -1,
 };
 // isabet testi hedefi (NPC kapsül kodu yeniden kullanılır)
@@ -2587,7 +2673,7 @@ function agMesajIsle(m) {
       const ofs = simZaman - z;
       uzak.ofset = uzak.ofset === null ? ofs : (ofs < uzak.ofset ? ofs : uzak.ofset + (ofs - uzak.ofset) * 0.02);
       uzak.tampon.push({ z, x, zz, yaw, vx: sayi(m.vx, -20, 20, 0), vz: sayi(m.vz, -20, 20, 0), ay: sayi(m.ay, -1e4, 1e4, yaw), ap: sayi(m.ap, -2, 2, 0),
-        n: vek(m.n, 1000, new V3(x, 1.4, zz)), egf: sayi(m.ef, -90, 90, 18), egb: sayi(m.eb, -90, 90, 18) });
+        n: vek(m.n, 1000, new V3(x, 1.4, zz)), egf: sayi(m.ef, -90, 90, 0), egb: sayi(m.eb, -90, 90, 0) });
       if (uzak.tampon.length > 40) uzak.tampon.shift();
       uzak.can = sayi(m.c, 0, 1000, uzak.can);
       return;
