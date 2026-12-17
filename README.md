@@ -1,5 +1,15 @@
 # Vuruş sandbox'ı (Three.js)
 
+**Tarayıcıda oyna:** https://extrmntr.github.io/vurus_threejs/
+
+**Arkadaşınla oynamak için**
+1. Oyunu aç, sağ alttaki **Çevrim içi** kutusunda **Oda kur**'a bas.
+2. **Bağlantıyı kopyala**'ya bas ve adresi arkadaşına gönder (ya da 6 karakterlik oda kodunu söyle).
+3. Arkadaşın bağlantıyı açar (ya da kodu yazıp **Katıl**'a basar). İki tarafta da "bağlı" yazınca başla.
+4. Ekrana tıklayıp fareyi kilitle; sol/sağ tık ile vur. Bağlantı koparsa **Yeniden bağlan**.
+
+Not: Bağlantı doğrudan iki tarayıcı arasında kurulur (WebRTC); bazı kurum/okul ağlarında kurulamayabilir.
+
 UE oyunundaki iki elle beyzbol sopası vuruşunu tartışmak ve ayarlarını denemek için tek dosyalık prototip.
 Amaç: "nişangah nereyi gösteriyorsa sopa oraya vurur" hissini göstermek.
 
