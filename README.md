@@ -84,7 +84,7 @@ kişisel veri gönderilmez. Bağlı değilken oyun tamamen tek oyunculu ve eskis
 - *NPC'ler:* oda sahibi sahiptir. Katılanın NPC isabeti sahibe gider; sahip hasarı uygular ve can/ölümü (itme
   parametreleriyle) yayınlar. R / "yeniden doğur" sahipten yayılır (katılanın R'si NPC'leri sıfırlamaz).
 - *Ayarlar:* oynanışı etkileyen ayarlar (süreler, yay, nişan kilidi, tuş hafızası, kombo, hareket, alçalma, zaman ölçeği,
-  NPC hasar/can/itme) bağlantı süresince oda sahibininkidir; katılanın kendi değerleri ve kaydı korunur, kopunca geri gelir.
+  NPC hasar/can/itme, omuz üstü bitiş) bağlantı süresince oda sahibininkidir; katılanın kendi değerleri ve kaydı korunur, kopunca geri gelir.
   Kamera, ses, eğim/oto eğim, hata ayıklama kişiseldir.
 - *Sekme gizliyken:* rAF durur; bir zamanlayıcı mesajları işler ve durum yayınlar; ping/zaman aşımı (6 s) zamanlayıcıyla.
 - *Bant genişliği:* ~25 paket/s, ~3 KB/s (her yöne).
@@ -97,8 +97,9 @@ pozları birebir aynı olmayabilir; hile koruması yok; 2'den fazla oyuncu yok.
 
 ### Kalıcı ayarlar
 Paneldeki tüm ayarlar, HUD'daki yay eğimi, sessiz durumu ve hata ayıklama görselleri tarayıcının `localStorage`'ına
-(`vurus_ayarlar_v2`) her değişiklikten kısa süre sonra kaydedilir ve sayfa açılışında geri yüklenir. Eski `vurus_ayarlar_v1`
-kaydı bir kereliğine v2'ye taşınır: "Sağ tıkta oto eğimi ters çevir" yeni varsayılana (açık) geçer, diğer ayarlar korunur. Kayıttaki bilinmeyen
+(`vurus_ayarlar_v3`) her değişiklikten kısa süre sonra kaydedilir ve sayfa açılışında geri yüklenir. Eski kayıt
+(`vurus_ayarlar_v2`, yoksa `v1`) bir kereliğine v3'e taşınır: o sürümden sonra varsayılanı değişen ayarlar yeni
+varsayılana geçer (yay eğimi 0°; v1'den gelirken "Sağ tıkta oto eğimi ters çevir" de açık olur), diğer ayarlar korunur. Kayıttaki bilinmeyen
 anahtarlar, aralık dışı ya da türü yanlış değerler yok sayılır (varsayılan kullanılır); bozuk kayıt sayfayı kırmaz.
 `_` ile başlayan iç ayarlar kaydedilmez. Panelde "Varsayılanlara dön (ayarlar)" kaydı siler ve her şeyi varsayılana çeker.
 **Testler için:** `index.html?temiz=1` ile açılınca kayıt ne okunur ne yazılır (`adimla` ölçümleri kayıtlı ayarlardan etkilenmez).
@@ -153,15 +154,18 @@ Not: Sopanın ucu göğüs pivotundan ~1.17 m uzağa erişir. Direk başlangıç
 - **Öndeki dirsek:** Vuruşun gittiği taraftaki kolun dirseği (forehand'de sol, backhand'de sağ) vuruş fazı
   boyunca yukarı-dışa kalkar, devamda yüksek kalır, toparlanmada iner; arka kolun dirseği kurulmada geriye-dışa açılır.
   Ağırlıklar zaman içinde yumuşatılır. "Öndeki dirsek kalkması" (0 = eski davranış, varsayılan 1).
-  Backhand'in yayı (eğim yüzünden) aşağı indiği için devamda sağ el omzun ~18 cm altında kalıyordu; bu el
-  konumuyla dirsek geometrik olarak omzun en çok ~+11 cm üstüne çıkabiliyordu. Bu yüzden yalnız backhand'de,
-  devam fazında (temastan sonra) eller en az omzun 8 cm altına kadar düşey olarak kaldırılır (sopa yönü ve temas
-  değişmez) ve sağ dirsek kutbu biraz daha yukarı bakar. Toparlanmada el kalkması geri iner.
+- **Omuz üstü bitiş:** Devam fazı boyunca sopa düz yaydan yumuşakça bir bitiş pozuna geçer: sopa öndeki omzun
+  (forehand sol, backhand sağ) üstünden geriye-yukarı uzanır (~37° yükselen), eller o omzun önünde, öndeki dirsek
+  omuz hizasında; kalça ve göğüs vuruş yönünde biraz daha döner. Poz kilitli çerçevenin yatay yönlerinden türer, bu
+  yüzden nişan pitch'inden ve yay eğiminden bağımsızdır; backhand forehand'in aynasıdır. Geçiş devam başında sıfır
+  ağırlık ve sıfır türevle başlar: temas anı ve isabet testi değişmez. "Omuz üstü bitiş" (0 = eski düz bitiş,
+  varsayılan 1). Önceki sürümdeki "backhand devamında elleri yukarı kaldırma" düzeltmesi bununla kaldırıldı.
 - **Nişan çerçevesi:** `d` = göğüs pivotundan hedefe birim yön, `r = d × yukarı` (sağ), `u = r × d`.
   Savurma düzlemi `d` ile `s = r·cos(eğim) − u·sin(eğim)` tarafından tanımlanır.
 - Sopa yönü `b(θ) = d·cosθ + s·sinθ`, el merkezi `G(θ) = pivot + erişim·(d·cosφ + s·sinφ)`, `φ = elOranı·θ`.
   **θ = 0 temas anı**: sopa tam hedef yönündedir. Nişan yukarıdaysa yay da bütünüyle yukarı döner.
 - Forehand θ: +başlangıç → −bitiş (sağ-alt → sol-üst/arka). Backhand: −başlangıç → +bitiş (sol-üst → sağ-alt).
+- Bekleme pozu: sopa alçakta, sağ kalçada, ucu ileri ve ~35° yukarı; ayaklar omuz genişliğinde.
 - Fazlar: kurulma (bekleme pozundan yay başına karışım, nişan takip edilir) → vuruş (θ hızlanarak, nişan kilitli,
   isabet testi burada) → devam (hız sürekli biçimde yavaşlar) → toparlanma (beklemeye karışım).
 - Kol erişimi yetmezse el merkezi pivota doğru çekilir (kol uzamaz); iki kemikli IK ile kollar/bacaklar.
@@ -173,7 +177,7 @@ Not: Sopanın ucu göğüs pivotundan ~1.17 m uzağa erişir. Direk başlangıç
 | Başlangıç açısı | 115° | Kurulmanın sonunda sopanın hedef yönünden açısı |
 | Bitiş açısı | 150° | Follow-through sonunda karşı taraftaki açı |
 | Vuruş fazı sonu | 0.30 | Vuruş fazının bittiği θ, bitiş açısının oranı olarak (sonrası devam fazı) |
-| Yay eğimi | 18° | Savurma düzleminin eğimi (0 = tam yatay); forehand yükselir, backhand iner |
+| Yay eğimi | 0° (yatay) | Savurma düzleminin eğimi (0 = tam yatay); artı değerde forehand yükselir, backhand iner |
 | Erişim | 0.42 m | Temas anında el merkezinin pivottan uzaklığı |
 | El yayı oranı | 0.55 | Ellerin sopaya göre ne kadar dönüş yaptığı (φ = oran·θ) |
 | Nişan kilit anı | 1.0 | Kurulmanın hangi oranında nişan kilitlenir (1 = vuruş başında) |
@@ -185,6 +189,7 @@ Not: Sopanın ucu göğüs pivotundan ~1.17 m uzağa erişir. Direk başlangıç
 | Alçak hedefe alçalma | 1.0 | Alçak hedef için en çok alçalma (0 = kapalı) |
 | Alçalmada kalça inişi | 0.11 m | Tam alçalmada kalçanın inişi (artırılabilir, en çok 0.35) |
 | Öndeki dirsek kalkması | 1.0 | Vuruş sonu/devamda öndeki dirseğin kalkması (0 = eski) |
+| Omuz üstü bitiş | 1.0 | Devam sonunda sopa öndeki omzun üstünde biter (0 = eski düz, düzlem içi bitiş) |
 | Aynı tip komboda ek kurulma | 0.12 s | Aynı tip art arda vuruşta kurulmaya eklenen süre |
 | Vuruşta hareket | açık | Kapalıyken vuruş boyunca karakter durur (eski davranış) |
 | Ana ses düzeyi / Savurma sesi / Sessiz | 0.7 / açık / kapalı | Ses klasörü |
