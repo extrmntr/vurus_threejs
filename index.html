@@ -151,9 +151,9 @@ const ayar = {
   kalcaInisi: 0.11,   // tam alçalmada kalça inişi (m): hafif diz kırma
   ayniTipEkKurulma: 0.12,   // aynı tip art arda vuruşta kurulmaya eklenen süre (s)
   dirsekKalkma: 1.0,   // öndeki kolun dirseğinin kalkma miktarı (0 = eski davranış)
-  omuzUstuBitis: 1.0,
-  // nişan yardımı (kişisel): derinlik hafızası ve hedef yapışması
-  nisanDerinlikHafizasi: true, nisanDerinlikSure: 0.6, nisanYapisma: true, nisanYapismaSure: 1.2, nisanYapismaTolerans: 0.4,   // devam sonunda sopa öndeki omzun üstünde biter (0 = eski düz, düzlem içi bitiş)
+  omuzUstuBitis: 1.0,   // devam sonunda sopa öndeki omzun üstünde biter (0 = eski düz, düzlem içi bitiş)
+  // nişan yardımı (kişisel): derinlik hafızası ve sendeleyen hedefi izleme (eğilmeyen kopya)
+  nisanDerinlikHafizasi: true, nisanDerinlikSure: 0.6, nisanKopya: true,
   sesDuzeyi: 0.7, savurmaSesi: true, sessiz: false,
 };
 
@@ -646,7 +646,7 @@ NPC_TANIM.forEach((t) => {
   const Mn = mannequinKur(grup, gMat, koyu);
   const n = { ad: t.ad, tur: 'npc', isabet: 0, hasarIsabet: 0, tanim: t, M: Mn, grup, gMat, P: yeniIskelet(),
     poz: new V3(t.x, 0, t.z), yaw: 0, can: 100, canMax: 100, canli: true, rd: null, sonHasar: null, sonIsabetOldurdu: false,
-    tepki: { t: 9, yon: new V3(), siddet: 0 }, flas: 0, nefesFaz: npcler.length * 1.7, cubuk: canCubuguKur(), _sonParca: Mn.gogus, _sonBolge: 'govde' };
+    tepki: { t: 9, yon: new V3(), siddet: 0 }, flas: 0, nefesFaz: npcler.length * 1.7, Pk: yeniIskelet(), kopyaFarkli: false, cubuk: canCubuguKur(), _sonParca: Mn.gogus, _sonBolge: 'govde' };
   n.izEbeveyn = Mn.gogus;
   for (const m of [Mn.pelvis, Mn.karin, Mn.gogus, Mn.bas, ...Mn.uyluk, ...Mn.baldir, ...Mn.ustKol, ...Mn.altKol]) { m.userData.npcAd = t.ad; nisanNesneleri.push(m); }
   n.mesafe = (p, o) => npcMesafe(n, p, o);
@@ -654,11 +654,12 @@ NPC_TANIM.forEach((t) => {
   npcler.push(n); hedefler.push(n);
 });
 // Ayakta bekleme pozu (+ nefes, isabet tepkisi): ayaklar yerde sabit, kollar sarkık, IK ile
-function npcAyaktaPoz(n) {
-  const P = n.P, yaw = n.yaw, t = simZaman;
+// tepkisiz = true: isabet tepkisi (sendeleme eğilmesi ve kayma) çıkarılmış "eğilmeyen kopya" pozu (yalnız nişan çözümü için)
+function npcAyaktaPoz(n, P = n.P, tepkisiz = false) {
+  const yaw = n.yaw, t = simZaman;
   const nefes = Math.sin(t * 2.1 + n.nefesFaz);
   let env = 0; const tk = n.tepki;
-  if (tk.t < 0.7) { const u = tk.t / 0.7; env = Math.sin(Math.PI * Math.min(1, u * 1.6)) * (1 - u) * 1.6 * tk.siddet; }
+  if (tk.t < 0.7 && !tepkisiz) { const u = tk.t / 0.7; env = Math.sin(Math.PI * Math.min(1, u * 1.6)) * (1 - u) * 1.6 * tk.siddet; }
   _na.copy(tk.yon).multiplyScalar(0.10 * env);                         // vuruş yönünde yarım adım kayma (gövde)
   _nq.setFromAxisAngle(YUKARI, yaw);
   P.pelvis.set(0, 1.0 + 0.004 * nefes, 0).add(n.poz).addScaledVector(_na, 0.6);
@@ -847,15 +848,19 @@ function npcSifirla(zorla = false) {
   for (const n of npcler) {
     n.poz.set(n.tanim.x, 0, n.tanim.z); n.yaw = yonYaw(_na.set(-n.poz.x, 0, -n.poz.z));   // oyuncunun başlangıç noktasına bakar
     n.canMax = ayar.npcCan; n.can = n.canMax; n.canli = true; n.rd = null; n.sonHasar = null; n.hasarIsabet = 0;
-    n.tepki.t = 9; n.flas = 0; n.gMat.emissive.setRGB(0, 0, 0);
+    n.tepki.t = 9; n.flas = 0; n.gMat.emissive.setRGB(0, 0, 0); n.kopyaFarkli = false;
     npcAyaktaPoz(n); mannequinYerlestir(n.M, n.P);
   }
 }
 // simülasyon adımı (hedefFizigi içinden; hit-stop'ta donar)
 function npcAdim(dt) {
   for (const n of npcler) {
-    if (n.canli) { n.tepki.t += dt; npcAyaktaPoz(n); }
-    else if (n.rd) { ragdollAdim(n, dt); ragdollPoz(n); }
+    if (n.canli) {
+      n.tepki.t += dt; npcAyaktaPoz(n);
+      // eğilmeyen kopya: yalnız sendelerken farklıdır (nişan çözümü için; isabet testinde kullanılmaz)
+      n.kopyaFarkli = n.tepki.t < 0.7;
+      if (n.kopyaFarkli) npcAyaktaPoz(n, n.Pk, true);
+    } else { n.kopyaFarkli = false; if (n.rd) { ragdollAdim(n, dt); ragdollPoz(n); } }   // ölü/ragdoll: kopya yok
     n.flas = Math.max(0, n.flas - dt / 0.18);
     n.gMat.emissive.setRGB(0.8 * n.flas, 0.05 * n.flas, 0.05 * n.flas);
     mannequinYerlestir(n.M, n.P);   // nişan ışını ve isabet testi için meshler simülasyonla güncel
@@ -1279,12 +1284,14 @@ const isinlayici = new THREE.Raycaster();
 // (1) Derinlik hafızası: ışın yakın bir nesneden çıkıp birden uzağa düşerse hedef derinliği (ışın boyunca uzaklık)
 //     ayar.nisanDerinlikSure kadar tutulur, sonra yumuşakça gerçek derinliğe akar. Daha yakın bir çarpma hemen kazanır;
 //     nişangah 13°'den fazla dönerse hafıza bırakılır. Hedef noktası hep nişangah ışını üzerindedir.
-// (2) Hedef yapışması: nişangah bir NPC'nin (ya da uzak oyuncunun) vücut bölgesindeyken ya da sopa ona değdiğinde o
-//     bölge yapışık hedef olur; ışın bölgenin GÜNCEL eksenine tolerans içinde yakın kaldıkça (ve süre dolmadıkça) hedef
-//     noktası o eksendeki en yakın noktayı izler. Nişangah doğrudan başka bir nesneye/bölgeye değerse o kazanır;
-//     araya engel girerse, hedef ölürse, nişangah 14°'den fazla dönerse bırakılır.
-const nisanYardim = { derinlik: null, tutuluyor: false, kalan: 0, yon: new V3(), yap: null, yapNokta: new V3(), yapUzaklik: null };
-function nisanYardimSifirla() { nisanYardim.derinlik = null; nisanYardim.tutuluyor = false; nisanYardim.yap = null; nisanYardim.yapUzaklik = null; }
+// (2) Sendeleyen hedefi izle ("eğilmeyen kopya"): sendeleyen her NPC'nin isabet tepkisi çıkarılmış pozundaki bölge
+//     kapsülleri tutulur (çevrim içi rakip için henüz yok). Kopya yalnız NEYE nişan alındığını belirler; isabet testinde
+//     kullanılmaz. Işın bir kopya bölgesine değerse hedef, kopyadaki çarpma noktasının aynı bölgenin GERÇEK kapsülüne
+//     taşınmış karşılığıdır (kapsül yerel koordinatı korunur). Öncelik: gerçek bir karaktere doğrudan çarpma (kopyadan
+//     yakınsa ya da aynı karakterse) kazanır; kopyadan önce dünya geometrisine çarpma kazanır. Süresi yoktur: nişangah
+//     kopyanın üstünde olduğu sürece çalışır.
+const nisanYardim = { derinlik: null, tutuluyor: false, kalan: 0, yon: new V3(), kopya: null };
+function nisanYardimSifirla() { nisanYardim.derinlik = null; nisanYardim.tutuluyor = false; nisanYardim.kopya = null; }
 function hedefNesnesi(ad) { if (ad === 'uzakOyuncu') return uzak.aktif ? uzakHedef : null; return npcler.find(n => n.ad === ad) || null; }
 function hedefCanli(h) { return h === uzakHedef ? (uzak.aktif && uzak.canli) : !!h.canli; }
 function hedefBolgesi(h, mesh) {
@@ -1295,12 +1302,47 @@ function hedefBolgesi(h, mesh) {
   }
   return ['govde', 0];
 }
-function bolgeEksen(h, bolge, taraf, a, b) {
-  const P = h.P;
-  if (bolge === 'bas') { a.copy(P.bas); b.copy(P.bas); }
-  else if (bolge === 'govde') { a.copy(P.pelvis); b.copy(P.boyun); }
-  else if (bolge === 'kol') { a.copy(P.omuz[taraf]); b.copy(P.el[taraf]); }
-  else { a.copy(P.kalca[taraf]); b.copy(P.bilek[taraf]); }
+// bölge kapsülleri (npcMesafe ile aynı): [bölge, taraf, a, b, yarıçap, dönüş kaynağı]
+function kapsulTanimi(P, k) {
+  switch (k) {
+    case 0: return ['bas', 0, P.bas, P.bas, 0.13, 'bas'];
+    case 1: return ['govde', 0, P.pelvis, P.gogus, 0.15, 'gogus'];
+    case 2: case 3: { const i = k - 2; return ['kol', i, P.omuz[i], P.dirsek[i], 0.06, 'parca']; }
+    case 4: case 5: { const i = k - 4; return ['kol', i, P.dirsek[i], P.el[i], 0.055, 'parca']; }
+    case 6: case 7: { const i = k - 6; return ['bacak', i, P.kalca[i], P.diz[i], 0.085, 'parca']; }
+    default: { const i = k - 8; return ['bacak', i, P.diz[i], P.bilek[i], 0.07, 'parca']; }
+  }
+}
+const KAPSUL_SAYISI = 10;
+const _kq = new THREE.Quaternion(), _kq2 = new THREE.Quaternion(), _kd1 = new V3(), _kd2 = new V3(), _kAx = new V3(), _kOf = new V3(), _kQ = new V3();
+// ışını sendeleyen karakterlerin kopya kapsülleriyle sına; en yakın çarpmayı gerçek kapsüle taşı
+function kopyaIsinTesti(o, d) {
+  let en = null;
+  const adaylar = npcler.filter(n => n.canli && n.kopyaFarkli);   // yalnız NPC'ler (rakip için kopya bu sürümde yok)
+  for (const h of adaylar) {
+    if (isinParcaYakin(o, d, h.Pk.pelvis, h.Pk.pelvis, _kQ) > 1.8) continue;   // kaba eleme
+    for (let k = 0; k < KAPSUL_SAYISI; k++) {
+      const [, , a, b, r] = kapsulTanimi(h.Pk, k);
+      const uz = isinParcaYakin(o, d, a, b, _kQ); if (uz > r) continue;
+      const t = isinParcaYakin.s - Math.sqrt(r * r - uz * uz);
+      if (t > 0 && (!en || t < en.t)) en = { h, k, t };
+    }
+  }
+  if (!en) return null;
+  const [bolge, taraf, ak, bk, , kaynak] = kapsulTanimi(en.h.Pk, en.k);
+  const [, , ar, br] = kapsulTanimi(en.h.P, en.k);
+  const kopyaNokta = o.clone().addScaledVector(d, en.t);
+  // kapsül yerel koordinatı: eksen parametresi + eksene göre ofset (bölgenin dönüşüyle taşınır)
+  _kd1.subVectors(bk, ak); const l2 = _kd1.lengthSq();
+  const u = l2 > 1e-9 ? clamp(_kOf.subVectors(kopyaNokta, ak).dot(_kd1) / l2, 0, 1) : 0;
+  _kAx.copy(ak).addScaledVector(_kd1, u); _kOf.subVectors(kopyaNokta, _kAx);
+  if (kaynak === 'bas') _kq.copy(en.h.P.basQ).multiply(_kq2.copy(en.h.Pk.basQ).invert());
+  else if (kaynak === 'gogus') _kq.copy(en.h.P.gogusQ).multiply(_kq2.copy(en.h.Pk.gogusQ).invert());
+  else { _kd2.subVectors(br, ar); _kq.setFromUnitVectors(_kd1.clone().normalize(), _kd2.normalize()); }
+  _kd2.subVectors(br, ar);
+  const gercekNokta = ar.clone().addScaledVector(_kd2, u).add(_kOf.applyQuaternion(_kq));
+  const kayma = ak.clone().add(bk).multiplyScalar(0.5).distanceTo(ar.clone().add(br).multiplyScalar(0.5));
+  return { h: en.h, k: en.k, t: en.t, bolge, taraf, kopyaNokta, gercekNokta, kayma };
 }
 const _yrA = new V3(), _yrB = new V3(), _yrU = new V3(), _yrW = new V3(), _yrP = new V3();
 // ışın (o + s·d, s ≥ 0) ile [a, b] parçasının en yakın noktaları; dönüş: aradaki uzaklık, out: parçadaki nokta, .s ışın parametresi
@@ -1317,13 +1359,6 @@ function isinParcaYakin(o, d, a, b, out) {
   }
   out.copy(a).addScaledVector(_yrU, t); isinParcaYakin.s = s;
   return _yrP.copy(o).addScaledVector(d, s).distanceTo(out);
-}
-// sopa yapışabilir bir hedefe değdi: yapışmayı kur ya da tazele
-function nisanYapismaIsabet(h) {
-  if (!ayar.nisanYapisma || !hedefCanli(h) || !h.M) return;
-  const Y = nisanYardim;
-  if (Y.yap && Y.yap.h === h) { Y.yap.kalan = ayar.nisanYapismaSure; return; }
-  if (!Y.yap) { const [b, tr] = hedefBolgesi(h, h._sonParca); Y.yap = { h, bolge: b, taraf: tr, kalan: ayar.nisanYapismaSure, yon: kamIleri.clone() }; }
 }
 const _hamN = new V3();
 function nisanHesapla(dt = 0) {
@@ -1354,26 +1389,25 @@ function nisanHesapla(dt = 0) {
   }
   const hamT = kamTabanPoz.distanceTo(_hamN);
   const Y = nisanYardim;
-  // --- hedef yapışması ---
-  if (!ayar.nisanYapisma) Y.yap = null;
-  else if (hamHedef) Y.yap = { h: hamHedef, bolge: hamBolge, taraf: hamTaraf, kalan: ayar.nisanYapismaSure, yon: kamIleri.clone() };   // doğrudan nişan kazanır
-  else if (Y.yap) {
-    const y = Y.yap; y.kalan -= dt;
-    let birak = y.kalan <= 0 || !hedefCanli(y.h) || kamIleri.angleTo(y.yon) > 14 * DEG;
-    if (!birak) {
-      bolgeEksen(y.h, y.bolge, y.taraf, _yrA, _yrB);
-      Y.yapUzaklik = isinParcaYakin(kamTabanPoz, kamIleri, _yrA, _yrB, Y.yapNokta);
-      if (Y.yapUzaklik > ayar.nisanYapismaTolerans) birak = true;
-      else if (bulundu && hamT < isinParcaYakin.s - 0.2) birak = true;   // araya engel girdi
+  // --- sendeleyen hedefi izle (eğilmeyen kopya) ---
+  Y.kopya = null;
+  if (ayar.nisanKopya) {
+    const kop = kopyaIsinTesti(kamTabanPoz, kamIleri);
+    if (kop) {
+      let kazanir;
+      // gerçek karaktere doğrudan çarpma kazanır: kopya çarpmasından yakınsa (2 cm eşitlik payıyla: aynı derinlikte
+      // kopya ile gerçek yüzey çakışınca kareden kareye titreşmesin diye doğrudan çarpma seçilir) ya da aynı karakterse
+      // (sendeleyen NPC'nin gerçek gövdesine nişan alan, gördüğüne vurur)
+      if (bulundu && hamHedef) kazanir = !(hamT <= kop.t + 0.02 || hamHedef === kop.h);
+      else if (bulundu) kazanir = !(hamT < kop.t);                                       // kopyadan önce dünya geometrisi
+      else kazanir = true;
+      if (kazanir) Y.kopya = kop;
     }
-    if (birak) { Y.yap = null; Y.yapUzaklik = null; }
   }
-  if (Y.yap && !hamHedef) {
-    // yapışık: bölgenin güncel eksenindeki, ışına en yakın nokta
-    nisanNoktasi.copy(Y.yapNokta); nisanNesnesi = Y.yap.h.ad;
-    Y.derinlik = isinParcaYakin.s; Y.tutuluyor = false; Y.yon.copy(kamIleri);
+  if (Y.kopya) {
+    nisanNoktasi.copy(Y.kopya.gercekNokta); nisanNesnesi = Y.kopya.h.ad;
+    Y.derinlik = Y.kopya.t; Y.tutuluyor = false; Y.yon.copy(kamIleri);   // kopyadan çıkınca derinlik hafızası buradan sürer
   } else {
-    if (hamHedef) { Y.yapUzaklik = 0; }
     // --- derinlik hafızası ---
     if (!ayar.nisanDerinlikHafizasi || Y.derinlik === null || kamIleri.angleTo(Y.yon) > 13 * DEG) {
       Y.derinlik = hamT; Y.tutuluyor = false; Y.yon.copy(kamIleri);
@@ -1392,7 +1426,7 @@ function nisanHesapla(dt = 0) {
   onizlemeKur(_m2);
   if (ayar.otoEgim) hudGuncelle();   // otomatik eğim nişanla değişir: HUD canlı
 }
-let nisanNesnesi = 'yok';   // tanı: etkin nişan hedefi (yapışma dahil)
+let nisanNesnesi = 'yok';   // tanı: etkin nişan hedefi (kopya çözümü dahil)
 let nisanHamNesne = 'yok';  // tanı: nişan ışınının doğrudan çarptığı nesne
 let onizlemeAlcalma = 0;
 const onizlemeCerceveB = yeniCerceve();   // backhand önizlemesi (oto eğimde ters çevirme açıksa eğimi farklı)
@@ -1654,7 +1688,6 @@ function isabet(h, nokta, normal, hizV) {
   if (hiz > 1e-4) _iy.copy(hizV).divideScalar(hiz); else _iy.copy(vurus.cerceve.d);
   h.it(_iy, hiz, nokta);                            // sopa ucu hızı yönünde itme (karakter hızı dahil)
   temasSesi(h.tur, hiz, !!h.sonIsabetOldurdu);
-  if (h.tur === 'npc' || h.tur === 'oyuncu') nisanYapismaIsabet(h);   // nişan yardımı: vurulan bölge yapışık hedef
   hitStopKalan = ayar.hitStop;                      // kısa hit-stop
   sarsinti = Math.max(sarsinti, 0.05);              // hafif kamera sarsıntısı
   kivilcimSac(nokta, normal, _iy);
@@ -1809,13 +1842,16 @@ const hataGrubu = new THREE.Group(); sahne.add(hataGrubu);
 const hedefIsareti = new THREE.Mesh(new THREE.SphereGeometry(0.045, 12, 8), new THREE.MeshBasicMaterial({ color: 0xff3355, depthTest: false }));
 hedefIsareti.renderOrder = 10; hataGrubu.add(hedefIsareti);
 // vuruş fazı başında kilitlenen hedef: küçük, yeşil
-const yapismaIsareti = new THREE.Mesh(new THREE.SphereGeometry(0.04, 10, 8), new THREE.MeshBasicMaterial({ color: 0xff9a2e, depthTest: false }));
-yapismaIsareti.renderOrder = 12; yapismaIsareti.visible = false;
+const kopyaHedefIsareti = new THREE.Mesh(new THREE.SphereGeometry(0.04, 10, 8), new THREE.MeshBasicMaterial({ color: 0xff9a2e, depthTest: false }));
+kopyaHedefIsareti.renderOrder = 12; kopyaHedefIsareti.visible = false;
+const _telMat = new THREE.MeshBasicMaterial({ color: 0xbfe8ff, wireframe: true, transparent: true, opacity: 0.35, depthTest: false });
+const kopyaTelBas = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 8), _telMat); kopyaTelBas.visible = false; kopyaTelBas.renderOrder = 11;
+const kopyaTelParca = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 10, 1, true), _telMat); kopyaTelParca.visible = false; kopyaTelParca.renderOrder = 11;
 const derinlikIsareti = new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 8), new THREE.MeshBasicMaterial({ color: 0x3fe0ff, depthTest: false }));
 derinlikIsareti.renderOrder = 12; derinlikIsareti.visible = false;
 const kilitliIsareti = new THREE.Mesh(new THREE.SphereGeometry(0.028, 10, 8), new THREE.MeshBasicMaterial({ color: 0x33ff77, depthTest: false }));
 kilitliIsareti.renderOrder = 11; kilitliIsareti.visible = false; hataGrubu.add(kilitliIsareti);
-hataGrubu.add(yapismaIsareti, derinlikIsareti);
+hataGrubu.add(kopyaHedefIsareti, derinlikIsareti, kopyaTelBas, kopyaTelParca);
 function cizgi(renk, n, opak = 1) {
   const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
   const l = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: renk, transparent: opak < 1, opacity: opak, depthTest: false }));
@@ -1856,10 +1892,17 @@ function hataGorselleriGuncelle() {
   const c = (aktif && vurus.sigma === -1) ? onizlemeCerceveB : onizlemeCerceve;
   hedefIsareti.position.copy(nisanNoktasi);
   kilitliIsareti.visible = aktif && vurus.kilitli;
-  // nişan yardımı: yapışık hedef (turuncu) ve tutulan derinlik (camgöbeği)
-  yapismaIsareti.visible = !!nisanYardim.yap && nisanHamNesne !== nisanYardim.yap.h.ad;
-  if (yapismaIsareti.visible) yapismaIsareti.position.copy(nisanYardim.yapNokta);
-  derinlikIsareti.visible = nisanYardim.tutuluyor && !nisanYardim.yap;
+  // nişan yardımı: kopya üzerinden çözülen hedef (turuncu) ve tutulan derinlik (camgöbeği)
+  // kopya çözümü: çözülen hedef (turuncu) + kopyanın ilgili bölgesi soluk tel kafes
+  const kp = nisanYardim.kopya;
+  kopyaHedefIsareti.visible = !!kp; kopyaTelBas.visible = false; kopyaTelParca.visible = false;
+  if (kp) {
+    kopyaHedefIsareti.position.copy(kp.gercekNokta);
+    const [, , a, b, r] = kapsulTanimi(kp.h.Pk, kp.k);
+    if (kp.k === 0) { kopyaTelBas.visible = true; kopyaTelBas.position.copy(a); kopyaTelBas.scale.setScalar(r); }
+    else { kopyaTelParca.visible = true; uzuvYerlestir(kopyaTelParca, a, b); kopyaTelParca.scale.set(r, Math.max(a.distanceTo(b), 0.01), r); }
+  }
+  derinlikIsareti.visible = nisanYardim.tutuluyor && !kp;
   if (derinlikIsareti.visible) derinlikIsareti.position.copy(nisanNoktasi);
   if (kilitliIsareti.visible) kilitliIsareti.position.copy(vurus.cerceve.T);
   if (aktif) {
@@ -1955,7 +1998,7 @@ function durumYazisi() {
   durumEl.textContent =
     `Faz: ${FAZ_AD[vurus.faz]}   Vuruş: ${vurus.tip || '-'}   Nişan kilitli: ${vurus.faz !== 'bekleme' && vurus.kilitli ? 'evet' : 'hayır'}\n` +
     `Nişan (kamera)  yaw ${(kamYaw / DEG).toFixed(1)}°  pitch ${(kamPitch / DEG).toFixed(1)}°\n` +
-    `Nişan yardımı: ${nisanYardim.yap ? `yapışık ${nisanYardim.yap.h.ad}/${nisanYardim.yap.bolge} (${Math.max(0, nisanYardim.yap.kalan).toFixed(1)} s)` : nisanYardim.tutuluyor ? `derinlik tutuluyor ${nisanYardim.derinlik.toFixed(2)} m` : '-'}\n` +
+    `Nişan yardımı: ${nisanYardim.kopya ? `kopya ${nisanYardim.kopya.h.ad}/${nisanYardim.kopya.bolge} (kayma ${(nisanYardim.kopya.kayma * 100).toFixed(0)} cm)` : nisanYardim.tutuluyor ? `derinlik tutuluyor ${nisanYardim.derinlik.toFixed(2)} m` : '-'}\n` +
     `Vuruş yönü (karaktere göre)  yaw ${(yonYaw(dYerel) / DEG).toFixed(1)}°  pitch ${(yonPitch(c.d) / DEG).toFixed(1)}°\n` +
     `İsabet: ${isabetSayaci}   Son temas sapması: ${t ? t.sopaYonuSapmaDerece.toFixed(2) + '°' : '-'}   Erişim ölçeği: ${g.erisimOlcegi.toFixed(2)}` +
     (ayar.zamanOlcegi !== 1 ? `\nZaman ölçeği: ${ayar.zamanOlcegi.toFixed(2)}` : '') +
@@ -2144,9 +2187,7 @@ fOto.add(ayar, 'otoEgimTersSag').name('Sağ tıkta oto eğimi ters çevir').onCh
 const fNy = gui.addFolder('Nişan yardımı');
 fNy.add(ayar, 'nisanDerinlikHafizasi').name('Derinlik hafızası');
 fNy.add(ayar, 'nisanDerinlikSure', 0, 2, 0.05).name('Derinlik tutma süresi (s)');
-fNy.add(ayar, 'nisanYapisma').name('Hedef yapışması');
-fNy.add(ayar, 'nisanYapismaSure', 0.1, 3, 0.05).name('Yapışma süresi (s)');
-fNy.add(ayar, 'nisanYapismaTolerans', 0.1, 1, 0.01).name('Yapışma toleransı (m)');
+fNy.add(ayar, 'nisanKopya').name('Sendeleyen hedefi izle');
 fNy.close();
 const fN = gui.addFolder('Nişan ve girdi');
 fN.add(ayar, 'nisanKilit', 0, 1, 0.01).name('Nişan kilit anı (kurulma oranı)');
@@ -2327,8 +2368,8 @@ function durum() {
     nisanYardimi: {
       derinlikHafizasi: { etkin: !!ayar.nisanDerinlikHafizasi, tutuluyor: nisanYardim.tutuluyor,
         tutulanDerinlik: nisanYardim.derinlik === null ? null : +nisanYardim.derinlik.toFixed(4), kalanSure: nisanYardim.tutuluyor ? +Math.max(0, nisanYardim.kalan).toFixed(3) : 0 },
-      yapisma: { etkin: !!ayar.nisanYapisma, hedefAd: nisanYardim.yap ? nisanYardim.yap.h.ad : null, bolge: nisanYardim.yap ? nisanYardim.yap.bolge : null,
-        kalanSure: nisanYardim.yap ? +Math.max(0, nisanYardim.yap.kalan).toFixed(3) : 0, isinaUzaklik: nisanYardim.yapUzaklik === null ? null : +nisanYardim.yapUzaklik.toFixed(4) },
+      kopya: (() => { const k = nisanYardim.kopya; return { etkin: !!ayar.nisanKopya, hedefAd: k ? k.h.ad : null, bolge: k ? k.bolge : null,
+        kopyaNokta: k ? v3(k.kopyaNokta) : null, gercekNokta: k ? v3(k.gercekNokta) : null, kayma: k ? +k.kayma.toFixed(4) : null }; })(),
     },
     otoEgim: { acik: !!ayar.otoEgim, min: ayar.otoEgimMin, max: ayar.otoEgimMax, tersSag: !!ayar.otoEgimTersSag, hesaplanan: +otoEgimHesapla().toFixed(3) },
     etkinEgim: { forehand: +etkinEgim(1).toFixed(3), backhand: +etkinEgim(-1).toFixed(3),

@@ -101,12 +101,17 @@ Hedef noktası kameradan atılan ışının çarptığı noktadır. İki yardım
   (ışın boyunca uzaklık) bir süre tutulur, sonra yumuşakça gerçek derinliğe akar. Daha yakın bir çarpma hemen kazanır;
   nişangah 13°'den fazla dönerse hafıza bırakılır. Hedef noktası hep nişangah ışını üzerinde kalır. Önceden nişangah bir
   NPC'nin kafasından çıkınca hedef ~9 m uzağa sıçrıyor, sarı yay da onunla sıçrıyordu.
-- **Hedef yapışması** (süre 1.2 s, tolerans 0.4 m): nişangah bir NPC'nin (ya da çevrim içi rakibin) vücut bölgesindeyken
-  ya da sopa ona değdiğinde o bölge (baş / gövde / kol / bacak) yapışık hedef olur. Işın o bölgenin GÜNCEL eksenine
-  toleranstan yakın kaldıkça hedef noktası o eksendeki en yakın noktayı izler; böylece sendeleyen NPC'nin başı kaysa da
-  kurulmadaki nişan ve vuruş kilidi başın yeni yerine gider. Nişangah doğrudan başka bir nesneye/bölgeye değerse o kazanır;
-  araya engel girerse, hedef ölürse, süre dolarsa ya da nişangah 14°'den fazla dönerse bırakılır. Kilit kuralı aynıdır.
-- H çizimleri: yapışık hedef turuncu, tutulan derinlik camgöbeği küçük işaretle gösterilir; durum yazısında "Nişan yardımı" satırı.
+- **Sendeleyen hedefi izle** ("eğilmeyen kopya"): vurulup sendeleyen her NPC için isabet tepkisi (eğilme ve kayma)
+  çıkarılmış, dik bekleme pozundaki bölge kapsülleri tutulur. Bu görünmez kopya yalnız NEYE nişan alındığını belirler;
+  isabet testinde kullanılmaz (sopa yine gerçek kapsüllere değer). Işın bir kopya bölgesine değerse hedef, kopyadaki
+  çarpma noktasının aynı bölgenin GERÇEK kapsülüne taşınmış karşılığıdır (kapsül yerel koordinatı korunur; "kafanın
+  üst-sağı" gerçek kafanın üst-sağına gider). Öncelik: ışın gerçek bir karaktere kopyadan yakın (2 cm eşitlik payıyla)
+  ya da aynı karakterin gerçek gövdesine değiyorsa gördüğüne nişan alınır; kopyadan önce dünya geometrisi (direk, duvar,
+  kutu) varsa geometri kazanır. Süresi yoktur: nişangah kopyanın üstünde olduğu sürece çalışır, çekilince biter. Dik duran
+  NPC'de kopya yoktur (gerçeğiyle aynıdır); ölü/ragdoll NPC'de de yoktur. Kilit kuralı aynıdır. Çevrim içi rakip için
+  kopya bu sürümde **yok** (yalnız NPC'ler). Önceki sürümdeki zaman tabanlı "hedef yapışması" bunun yerine kaldırıldı.
+- H çizimleri: kopya üzerinden çözülen hedef turuncu, kopyanın ilgili bölgesi soluk tel kafes, tutulan derinlik camgöbeği
+  küçük işaretle gösterilir; durum yazısında "Nişan yardımı: kopya npc1/bas (kayma … cm)" satırı.
 - Ayrıca NPC/oyuncu isabet kapsüllerinden gövde kapsülü artık pelvisten göğüs merkezine uzanır (yarıçap 0.15); önceden
   boyna kadar uzanıp başın alt yarısını yutuyor, baş hizasındaki temasları "gövde" sayıyordu.
 
@@ -206,7 +211,7 @@ Not: Sopanın ucu göğüs pivotundan ~1.17 m uzağa erişir. Direk başlangıç
 | Öndeki dirsek kalkması | 1.0 | Vuruş sonu/devamda öndeki dirseğin kalkması (0 = eski) |
 | Omuz üstü bitiş | 1.0 | Devam sonunda sopa öndeki omzun üstünde biter (0 = eski düz, düzlem içi bitiş) |
 | Derinlik hafızası / tutma süresi | açık / 0.6 s | Nişan yardımı: ışın yakın nesneden çıkınca derinliği tut |
-| Hedef yapışması / süre / tolerans | açık / 1.2 s / 0.4 m | Nişan yardımı: NPC/rakip bölgesini izle |
+| Sendeleyen hedefi izle | açık | Nişan yardımı: sendeleyen NPC'nin eğilmeyen kopyasına nişan, sopa gerçek bölgeye |
 | Aynı tip komboda ek kurulma | 0.12 s | Aynı tip art arda vuruşta kurulmaya eklenen süre |
 | Vuruşta hareket | açık | Kapalıyken vuruş boyunca karakter durur (eski davranış) |
 | Ana ses düzeyi / Savurma sesi / Sessiz | 0.7 / açık / kapalı | Ses klasörü |
@@ -226,8 +231,8 @@ Not: Sopanın ucu göğüs pivotundan ~1.17 m uzağa erişir. Direk başlangıç
 - Çevrim içi: `agOdaKur()`, `agKatil(kod)`, `agKes()`, `agYenidenBaglan()`; `durum().ag` (`durum, rol, odaKodu, mod, gecikmeMs,
   gonderilen, alinan, gonderilenBayt, alinanBayt, bozuk, skor, oyuncuCan, oyuncuCanli, ayarGecici, uzak {poz, yaw, can, canli, faz, …}`)
 - Nişan yardımı: `durum().nisanYardimi` (`derinlikHafizasi {etkin, tutuluyor, tutulanDerinlik, kalanSure}`,
-  `yapisma {etkin, hedefAd, bolge, kalanSure, isinaUzaklik}`), `durum().nisanHamNesne` (ışının doğrudan çarptığı nesne;
-  `nisanNesnesi` yapışma dahil etkin hedef)
+  `kopya {etkin, hedefAd, bolge, kopyaNokta, gercekNokta, kayma}`), `durum().nisanHamNesne` (ışının doğrudan çarptığı
+  nesne; `nisanNesnesi` kopya çözümü dahil etkin hedef)
 - Ek: `npcSifirla()`; `durum().npcler` (`ad, can, canMax, canli, ragdoll, uyuyor, poz, pelvis, bas, basY, pelvisY, sonHasar,
   isabet, hasarIsabet, ragdollEnDusukYuzeyY, kemikBoyuMaxHataYuzde, nanVar` …); `ses.sonGuclu`
 - Ek: `otoEgimAyarla(acik)`; `durum()` içinde `otoEgim {acik, min, max, tersSag, hesaplanan}`,
